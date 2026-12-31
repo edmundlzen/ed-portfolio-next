@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 
-// The fancy build (Edmund_Resume.pdf + preview/full-1.webp) still lives in
+// The fancy build (Edmund_Resume_old.pdf + preview/full-1.webp) still lives in
 // public/resume/ but is intentionally not linked anywhere for now.
 const RESUME = {
   name: "resume.pdf",
@@ -12,7 +12,7 @@ const RESUME = {
   download: "Edmund_Resume_Simple.pdf",
   // Pre-rendered with PDFium (scratchpad render-pdfium.mjs) — the PDF plugin
   // rasterizes on every scroll frame and lags badly.
-  preview: { src: "/resume/preview/simple-1.webp", width: 1190, height: 1684 },
+  preview: { src: "/resume/preview/simple-1.webp", width: 1188, height: 1682 },
 };
 
 const entrance = (delay: number) => ({
