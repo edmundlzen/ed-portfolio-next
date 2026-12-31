@@ -1,6 +1,95 @@
 # edmundlzen.dev — Style Guide
 
-The design language of this site: **a refined terminal**. Dark editor
+Two looks live here. The **homepage** is the room (section 0). The dark
+**refined terminal** language (sections 1 onward) belongs to `/resume`.
+
+---
+
+## 0. The room
+
+A long white office block behind an empty, snowed-in car park. Inside is one vast room. In
+the middle of its floor, on a pedestal under glass, is a model of that office block. Walk
+up to it, fall in, and you are back at the start.
+
+- **A company, not a palace.** Wide, low, symmetrical. Every upper floor is
+  the same strip of windows, standing out over a glass lobby.
+- **Heavenly and wrong at once.** Light comes in from tall openings with
+  nothing behind them. Every bay is the same. One ceiling panel is out.
+- **Alone.** No people. One car is left, with its light on. After the last case there is a long stretch of nothing. Leave it empty.
+- **Dim walls, bright light.** If the walls go white the dread goes.
+- **Clear inside, fog outside.** The room you stand in is clear. Whatever is
+  around a model you are looking at is fog.
+- **A real floor**, at height 0, so the room can be walked.
+- **Nothing pops in.** Anything new must already be there, small or in fog.
+- **The only colour is the work.** The rest is `pale`, `graphite` or `ash`.
+- **Projects sit in glass cases** on plain white stands. The last is empty. In each: a
+  white terminal, moulded in one piece and built to the shape of its picture (never bars
+  around it), and a small white scene of what the project is about. The scenes in
+  `scenes.ts` are in the same order as `projects.ts`.
+- **A lectern stands by each case**: one tapering form, a dark panel let into its face,
+  number, name, one line, what it is made of. The words come from the page.
+- **Clicking a case walks you up to it.** Nothing pops up. Click, Escape or scroll to leave.
+  Then the room goes dark, the light left on in the case takes over, the words turn pale,
+  and a mouse leans you around it.
+- **Not everything is a computer.** Pictures are on something that belongs in the scene: a
+  billboard, a music stand, a clipboard. They are in `DISPLAYS` (`layout.ts`) and built in
+  `scenes.ts`. A terminal is what a case gets when nothing better fits.
+- **Glow is a trace, not a bloom**, and nothing thinner than a pixel is drawn.
+- **Text is short and factual.** Facts come from the résumé, minus what Edmund has asked to leave out.
+- **A project with more to say gets its own page** (`/pandulink`): the same type and
+  colours, plain fog behind, no room. Rows of names joined by lines, never boxes. It
+  explains the design and leaves out anything that would help someone break it.
+- **Adding a case** means a scene in `scenes.ts`, `CASES` in `layout.ts`, and as many
+  more bays, columns and metres of room (22 a case), so the long stretch stays long.
+- **The cord turns the lights off.** The room is bright unless someone pulls the
+  thin cord at the top of the page, and bright again on the next visit. In the
+  dark the room is black, its tall openings too. Each stand is plain and cool in a clean
+  rectangle of light, never tinted; the only warm light is the one under the glass. Outdoors the night is blue, and what was left on is amber: lamps, a
+  few offices, one car, the lobby.
+- **The building is a card model.** Everything in it is a modelled piece (`office.ts`):
+  floors, fins, rooms, chairs, the car, the water tower. Nothing is painted on. It is severe
+  and symmetrical, and a little wrong: one huge room with four desks in it, one line of footprints from the one car to the door. The room inside is longer than
+  the building; it is only ever seen through the doorway, so nobody can tell.
+- **Every scene tells a small story.** Someone was just here, and one light is still
+  on. No people, and no two scenes built from the same idea.
+- **They look made by hand.** Simple shapes in white card on a board, with a little grey,
+  every edge slightly round, and openings you can see into. Their light is followed
+  ray by ray beforehand: run `npm run bake` after any change to `scenes.ts`, or
+  `npm run bake -- office` after one to `office.ts`.
+- **No idle animation.** Drawing stops when the visitor does. The exceptions are project
+  videos and pictures, which take turns every 5 seconds until the visitor picks one.
+  Neither moves by itself with reduced motion on.
+- **The walk never jerks.** Speed carries through each stop, set by `PACES` in `path.ts`.
+- **You always come to rest in front of something.** Let go between two cases and the
+  walk carries on to the next (`restFrom` in `path.ts`). The long empty stretch is the
+  one place to stop anywhere.
+- **The whole glass case is the button** that brings you closer.
+- **The marks at the right edge** are the walk in short, and open into names. A long way
+  is a cut, and then the last few steps (`goto` in `World.tsx`).
+- **Type:** `font-carved` (Marcellus) for headings, `font-body` (Alegreya
+  Sans) for the rest.
+- **Words:** as few as possible.
+
+`src/world/`, no 3D library:
+
+| File | What it is |
+| ---- | ---------- |
+| `layout.ts` | Every measurement. |
+| `geometry.ts` | The meshes. |
+| `scenes.ts` | The small story in each case, and where its light is. |
+| `office.ts` | The building, its rooms and the car park. |
+| `sedan.ts` | The one car outside. |
+| `light.ts` | Which bake of the light is in `public/world`. Written by `npm run bake`. |
+| `shader.ts` | Light, fog, and the soft dreamlike finish. |
+| `path.ts` | Where the camera stands at each `data-stop`, wide and tall. |
+| `renderer.ts` | Draws the room, the model in it, and the room around it. |
+| `World.tsx` | Scroll to camera, and the loop. Free walk would replace `poseAt()`. |
+
+Without WebGL2 the page falls back to a plain fog background.
+
+---
+
+The terminal language: **a refined terminal**. Dark editor
 atmosphere, editorial serif headlines, one signature green, and small
 interactive jokes for people who poke around. Calm by default, playful when
 touched.

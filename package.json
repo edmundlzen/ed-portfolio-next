@@ -7,12 +7,11 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
+    "bake": "npx --yes tsx scripts/bake-light.ts",
     "resume:previews": "node scripts/render-resume-previews.mjs"
   },
   "dependencies": {
     "@faker-js/faker": "^8.2.0",
-    "@liveblocks/client": "^1.5.2",
-    "@liveblocks/react": "^1.5.2",
     "@vercel/analytics": "^0.1.11",
     "@vercel/og": "^0.5.16",
     "framer-motion": "^10.16.4",

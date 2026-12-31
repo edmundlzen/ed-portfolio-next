@@ -41,6 +41,271 @@ body {
   background: #3a443f;
 }
 
+/* The homepage is a white place. These win over the dark defaults above. */
+html:has(.place),
+html:has(.place) body {
+  background-color: #eff3f4;
+  color: #1b2126;
+}
+
+html:has(.place) {
+  scrollbar-color: #a9b4bc transparent;
+}
+
+.place ::selection {
+  background-color: #1b2126;
+  color: #f6f8f9;
+}
+
+.place :focus-visible {
+  outline: 2px solid #1b2126;
+  outline-offset: 4px;
+}
+
+/* Keeps the world behind the words but in front of the body */
+.place {
+  isolation: isolate;
+}
+
+/* Fog, in case the world is still arriving or never does */
+.place::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: #eff3f4;
+}
+
+.world {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.world[data-ready] {
+  opacity: 1;
+}
+
+/* What a project is showing. Once the world is up, World.tsx draws it inside
+   the glass and lays this element, invisible, over the whole case. Before that,
+   or without WebGL, it is simply the picture. */
+.plate {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.plate img,
+.plate video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.place[data-world] .plate {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+.place[data-world] .plate img,
+.place[data-world] .plate video {
+  opacity: 0;
+}
+
+/* Without the room there is nothing to switch off */
+.place:not([data-world]) .cord {
+  visibility: hidden;
+}
+
+/* Up close, or once the cord is pulled, the room goes dark (see World.tsx), and the words turn light */
+.place .text-graphite,
+.place .text-ash,
+.place .bg-graphite {
+  transition: color 500ms, background-color 500ms;
+}
+
+/* The marks along the edge, and their names. The names are always there, so that
+   they can leave as gently as they come: nearest to where you are first. */
+.index {
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.index::before,
+.index::after {
+  content: "";
+  position: absolute;
+  inset: -5rem 0 -5rem auto;
+  width: 22rem;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    farthest-side at right,
+    rgb(236 240 242 / 0.96) 45%,
+    rgb(236 240 242 / 0.8) 65%,
+    transparent
+  );
+  transition: opacity 450ms var(--ease);
+}
+
+.index::after {
+  z-index: -1;
+  background: radial-gradient(
+    farthest-side at right,
+    rgb(12 14 19 / 0.9) 45%,
+    rgb(12 14 19 / 0.7) 65%,
+    transparent
+  );
+}
+
+.index[data-open]::before {
+  pointer-events: auto;
+}
+
+.index[data-open]::before,
+.place[data-dusk] .index[data-open]::after {
+  opacity: 1;
+}
+
+.place[data-dusk] .index[data-open]::before {
+  opacity: 0;
+}
+
+/* On a phone there is no room for both: the words step back for the names */
+@media (max-width: 767px) {
+  .place article {
+    transition: opacity 400ms ease-out;
+  }
+  .place:has(.index[data-open]) article {
+    opacity: 0.12;
+  }
+}
+
+.index button {
+  height: clamp(1rem, 4.4vh, 2rem);
+}
+
+.index-mark {
+  width: 0.625rem;
+  height: 1px;
+  opacity: 0.55;
+  transform-origin: right;
+  transition: transform 400ms var(--ease), opacity 300ms, background-color 500ms;
+}
+
+.index button:hover .index-mark {
+  opacity: 1;
+  transform: scaleX(1.5);
+}
+
+.index [aria-current] .index-mark {
+  opacity: 1;
+  transform: scale(1.5, 2);
+}
+
+.place .index-name {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(0.75rem);
+  transition: opacity 220ms ease-out, transform 300ms ease-out,
+    visibility 0s 300ms, color 500ms;
+}
+
+.place .index[data-open] .index-name {
+  opacity: 0.65;
+  visibility: visible;
+  transform: none;
+  transition: opacity 350ms ease-out calc(var(--far) * 16ms),
+    transform 550ms var(--ease) calc(var(--far) * 16ms), visibility 0s,
+    color 500ms;
+}
+
+.place .index[data-open] [aria-current] .index-name,
+.place .index[data-open] button:hover .index-name {
+  opacity: 1;
+}
+
+.place .index[data-open] button:hover .index-name {
+  transform: translateX(-0.25rem);
+  transition-delay: 0s;
+}
+
+/* Going a long way: out, and in again near the end of it */
+.world,
+.place > section {
+  transition: opacity 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.place[data-cut] .world,
+.place[data-cut] > section {
+  opacity: 0;
+  transition: opacity 300ms ease-in-out;
+}
+
+.place[data-dusk]::before {
+  background: #0c0f15;
+}
+
+/* Words in front of the building. Nothing goes between them and the view: only
+   an edge to the letters, so that they hold against its windows. */
+.over-view {
+  text-shadow: 0 0 2px rgb(236 240 242 / 0.9), 0 0 10px rgb(236 240 242 / 0.75);
+}
+
+.place[data-dusk] .over-view {
+  text-shadow: 0 0 2px rgb(12 15 21 / 0.8), 0 0 10px rgb(12 15 21 / 0.65);
+}
+
+.place[data-dusk] .text-graphite,
+.place[data-dusk] .text-ash {
+  color: #f6f8f9;
+}
+
+.place[data-dusk] .bg-graphite {
+  background-color: #f6f8f9;
+}
+
+.place[data-dusk] .bg-graphite\/30 {
+  background-color: rgb(246 248 249 / 0.4);
+}
+
+.place[data-dusk] .plain-link {
+  text-decoration-color: rgb(246 248 249 / 0.5);
+}
+
+.place[data-dusk] :focus-visible {
+  outline-color: #f6f8f9;
+}
+
+.plain-link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.28em;
+  text-decoration-color: rgb(27 33 38 / 0.35);
+}
+
+.plain-link:hover {
+  text-decoration-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .index *,
+  .index::before,
+  .index::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+  .world {
+    transition: none;
+  }
+}
+
 /* Faint film-grain over the whole page — texture without repaint cost */
 .grain::before {
   content: "";
@@ -54,7 +319,10 @@ body {
 
 /* Faint blueprint grid, faded out with a mask where it meets content */
 .bg-grid {
-  background-image: linear-gradient(rgba(228, 233, 228, 0.05) 1px, transparent 1px),
+  background-image: linear-gradient(
+      rgba(228, 233, 228, 0.05) 1px,
+      transparent 1px
+    ),
     linear-gradient(90deg, rgba(228, 233, 228, 0.05) 1px, transparent 1px);
   background-size: 44px 44px;
 }

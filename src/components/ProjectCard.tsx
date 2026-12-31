@@ -1,21 +1,81 @@
-import { motion } from "framer-motion";
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Project } from "~/data/projects";
+import { stopOfCase } from "~/world/path";
+
+// Collaborators are credited by @handle, and the handles are real
+function withHandles(text: string) {
+  return text.split(/(@\w+)/).map((part, i) =>
+    part.startsWith("@") ? (
+      <a
+        key={i}
+        href={`https://github.com/${part.slice(1)}`}
+        target="_blank"
+        rel="noreferrer"
+        className="plain-link"
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
+}
+
+const PICTURE_TIME = 5000; // ms each picture stays, while someone is there
 
 interface ProjectCardProps {
   project: Project;
-  onMediaClick?: (src: string, description: string) => void;
+  index: number;
 }
 
-const ProjectCard = ({ project, onMediaClick }: ProjectCardProps) => {
+// Room to stand in front of a glass case. The case itself is part of the
+// world; this holds the label still while the visitor is there.
+const ProjectCard = ({ project, index }: ProjectCardProps) => {
   const [mediaIndex, setMediaIndex] = useState(0);
   const media = project.media[mediaIndex] ?? project.media[0];
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const justSwiped = useRef(false);
+  const flipped = index % 2 === 1;
+
+  const count = project.media.length;
+  const articleRef = useRef<HTMLElement>(null);
+  const plateRef = useRef<HTMLButtonElement>(null);
+  const [here, setHere] = useState(false);
+  // Until someone picks a picture themselves, they take turns
+  const [chosen, setChosen] = useState(false);
+  const turning = here && !chosen && count > 1;
+
+  useEffect(() => {
+    const article = articleRef.current;
+    if (!article || count < 2) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setHere(entry?.isIntersecting ?? false),
+      { rootMargin: "-50% 0px -50% 0px" }
+    );
+    observer.observe(article);
+    return () => observer.disconnect();
+  }, [count]);
+
+  useEffect(() => {
+    if (!turning) return;
+    // Have the next one ready, so it never arrives late
+    const next = project.media[(mediaIndex + 1) % count];
+    if (next) new window.Image().src = next.src.replace(/webm$/, "webp");
+    const timer = window.setInterval(() => {
+      const plate = plateRef.current;
+      const film = plate?.querySelector("video");
+      // Not while it is being looked at closely, or a film is still running
+      if (plate?.getAttribute("aria-pressed") === "true") return;
+      if (document.hidden || (film && !film.paused)) return;
+      setMediaIndex((i) => (i + 1) % count);
+    }, PICTURE_TIME);
+    return () => window.clearInterval(timer);
+  }, [turning, mediaIndex, count, project.media]);
 
   const stepMedia = (direction: number) => {
-    const count = project.media.length;
+    setChosen(true);
     setMediaIndex((i) => (i + direction + count) % count);
   };
 
@@ -39,107 +99,129 @@ const ProjectCard = ({ project, onMediaClick }: ProjectCardProps) => {
   };
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -6 }}
-      transition={{ duration: 0.5, ease: "easeOut" }}
-      viewport={{ once: true, margin: "-40px" }}
-      className="group flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface transition-[border-color,box-shadow] duration-300 hover:border-fg/25 hover:shadow-[0_16px_48px_-16px_rgba(0,0,0,0.8)]"
+    <article
+      ref={articleRef}
+      data-kind={project.kind}
+      data-stop={stopOfCase(index)}
+      className="relative h-[145vh]"
     >
-      <div
-        className="relative aspect-video w-full touch-pan-y overflow-hidden border-b border-line bg-ink"
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-      >
-        {media && (
-          <button
-            className="absolute inset-0 h-full w-full cursor-zoom-in"
-            aria-label={`Enlarge: ${media.alt}`}
-            onClick={() => {
-              if (justSwiped.current) {
-                justSwiped.current = false;
-                return;
-              }
-              onMediaClick?.(media.src, media.alt);
-            }}
-          >
-            <div key={media.src} className="media-fade absolute inset-0">
+      <div data-stop={stopOfCase(index) + 1} className="absolute top-[45vh]" />
+      <div className="sticky top-0 mx-auto grid h-screen max-w-7xl grid-rows-[62%_1fr] gap-x-12 px-6 [height:100svh] md:grid-cols-12 md:grid-rows-1 md:items-center md:px-10">
+        <div
+          className={
+            "h-full py-16 md:col-span-8 md:h-1/2 md:py-0 " +
+            (flipped ? "md:order-2" : "")
+          }
+        >
+          {media && (
+            <button
+              ref={plateRef}
+              data-case={index}
+              className="plate cursor-zoom-in touch-pan-y aria-pressed:cursor-zoom-out"
+              aria-label={`Look closer: ${media.alt}`}
+              onTouchStart={onTouchStart}
+              onTouchEnd={onTouchEnd}
+              onClick={() => {
+                if (justSwiped.current) {
+                  justSwiped.current = false;
+                  return;
+                }
+                // Walk up to it, or step back
+                window.dispatchEvent(
+                  new CustomEvent("inspect", { detail: index })
+                );
+              }}
+            >
               {media.src.endsWith(".webm") ? (
                 <video
+                  key={media.src}
                   src={media.src}
-                  className="h-full w-full object-cover object-top"
-                  autoPlay
-                  loop
+                  poster={media.src.replace(/webm$/, "webp")}
+                  loop={!turning}
+                  onEnded={() => {
+                    if (turning) setMediaIndex((i) => (i + 1) % count);
+                  }}
                   muted
                   playsInline
-                  preload="metadata"
+                  preload="none"
                 />
               ) : (
                 <Image
+                  key={media.src}
                   src={media.src}
                   alt={media.alt}
-                  fill
-                  sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
-                  className="object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  width={1080}
+                  height={720}
+                  loading="eager"
+                  // Already the right size, and not to be compressed twice
+                  unoptimized
                 />
               )}
+            </button>
+          )}
+        </div>
+        {/* Above the glass, or its links could not be reached on a phone */}
+        <div
+          className={
+            "pointer-events-none relative z-10 md:col-span-4 [&_:is(a,button)]:pointer-events-auto " +
+            (flipped ? "md:order-1" : "")
+          }
+        >
+          <h3 className="font-carved text-3xl leading-tight text-graphite md:text-4xl">
+            {project.title}
+          </h3>
+          <p className="mt-2 max-w-xs text-lg leading-snug text-graphite md:mt-3">
+            {withHandles(project.summary)}
+          </p>
+          {project.tech.length > 0 && (
+            <p className="mt-2 text-ash md:mt-3">{project.tech.join(", ")}</p>
+          )}
+          {project.links && (
+            <div className="mt-1 flex gap-x-6 text-lg text-graphite md:mt-2">
+              {project.links.map(({ label, href }) => (
+                <a
+                  key={href}
+                  href={href}
+                  {...(href.startsWith("/")
+                    ? {}
+                    : { target: "_blank", rel: "noreferrer" })}
+                  className="plain-link py-2"
+                >
+                  {label}
+                </a>
+              ))}
             </div>
-          </button>
-        )}
-        {project.media.length > 1 && (
-          <div className="absolute bottom-1.5 right-1.5 flex rounded-full bg-ink/70 px-1 py-0.5 backdrop-blur-sm">
-            {project.media.map((m, i) => (
-              <button
-                key={m.src}
-                aria-label={`Show media ${i + 1}: ${m.alt}`}
-                onClick={() => setMediaIndex(i)}
-                className="group/dot flex h-6 w-3.5 items-center justify-center"
-              >
-                <span
-                  className={
-                    "h-1.5 w-1.5 rounded-full transition-colors " +
-                    (i === mediaIndex
-                      ? "bg-accent"
-                      : "bg-faint group-hover/dot:bg-muted")
-                  }
-                />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col gap-3 p-5">
-        <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-          <span className="truncate text-faint">
-            <span className="text-accent/70">~/projects/</span>
-            {project.slug}
-          </span>
-          <span className="shrink-0 uppercase tracking-widest text-muted">
-            {project.kind}
-          </span>
-        </div>
-        <h3 className="font-serif text-2xl text-fg">{project.title}</h3>
-        <ul className="flex flex-col gap-1.5 text-sm leading-relaxed text-muted">
-          {project.points.map((point) => (
-            <li key={point} className="flex gap-2">
-              <span className="select-none text-faint">–</span>
-              <span>{point}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
-          {project.tech.map((tech) => (
-            <span
-              key={tech}
-              className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted"
-            >
-              {tech}
-            </span>
-          ))}
+          )}
+          {project.media.length > 1 && (
+            <div className="-ml-1.5 mt-1 flex md:mt-3">
+              {project.media.map((m, i) => (
+                <button
+                  key={m.src}
+                  aria-label={`Show ${i + 1} of ${project.media.length}: ${
+                    m.alt
+                  }`}
+                  aria-pressed={i === mediaIndex}
+                  onClick={() => {
+                    setChosen(true);
+                    setMediaIndex(i);
+                  }}
+                  className="group/dot flex h-11 items-center px-1.5"
+                >
+                  <span
+                    className={
+                      "block h-0.5 w-8 " +
+                      (i === mediaIndex
+                        ? "bg-graphite"
+                        : "bg-graphite/30 group-hover/dot:bg-graphite/60")
+                    }
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 };
 

@@ -12,10 +12,16 @@ const config = {
         muted: "#96A09A",
         faint: "#5C6660",
         accent: "#6EE7A0",
+        // The homepage. Everything there is one of these or the work itself.
+        pale: "#F6F8F9",
+        graphite: "#1B2126",
+        ash: "#3F4951",
       },
       fontFamily: {
         mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
         serif: ["var(--font-serif)", "Georgia", "serif"],
+        carved: ["var(--font-carved)", "Optima", "serif"],
+        body: ["var(--font-body)", "Optima", "sans-serif"],
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
       },
       animation: {
