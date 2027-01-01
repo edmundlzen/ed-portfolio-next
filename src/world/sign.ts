@@ -64,19 +64,26 @@ export function writeDirectory(list: HTMLElement) {
   const { w, h, edge } = DIRECTORY;
   const sign = card((h - 2 * edge - 0.12) / (2 * (w - edge)));
   if (!sign) return document.createElement("canvas");
-  const [margin, column] = [136, 424];
-  Array.from(list.children).forEach((floor, i) => {
+  const [margin, column] = [120, 400];
+  const title = list.querySelector("h2");
+  if (title) {
+    sign.type(168, title);
+    sign.set(title.textContent ?? "", margin, 262, 0);
+  }
+  list.querySelectorAll("dl > div").forEach((floor, i) => {
     const [name, made] = [floor.querySelector("dt"), floor.querySelector("dd")];
     if (!name || !made) return;
-    const top = 150 + i * 372;
+    const base = 520 + i * 312;
     const figure = SKILL_SIGNS[name.textContent ?? ""];
-    sign.type(128, name);
-    // From the top of the capitals to the foot of the line below
-    const tall = 102 + sign.capital();
-    if (figure) drawPictogram(sign.ink, figure, margin, top + 214 - tall, tall);
-    sign.set(name.textContent ?? "", column, top + 112, 0);
-    sign.type(67, made);
-    sign.set(made.textContent ?? "", column, top + 214, 80);
+    sign.type(98, name);
+    // A little over the top of the capitals, and as much under the line below
+    const tall = 216;
+    const middle = base + (92 - sign.capital()) / 2;
+    if (figure)
+      drawPictogram(sign.ink, figure, margin, middle - tall / 2, tall);
+    sign.set(name.textContent ?? "", column, base, 0);
+    sign.type(66, made);
+    sign.set(made.textContent ?? "", column, base + 92, 80);
   });
   return sign.canvas;
 }

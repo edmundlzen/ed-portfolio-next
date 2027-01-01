@@ -11,10 +11,10 @@ import World from "~/world/World";
 
 // Top floor first. Everything here is in the résumé or in one of the cases
 const SKILLS = [
-  ["Web", "TypeScript, React, Next.js"],
-  ["Mobile", "Kotlin, Swift, React Native"],
-  ["Backend", "Node.js, PostgreSQL, C#"],
-  ["Data", "Python, Polars, LightGBM"],
+  ["Web apps", "TypeScript, React, Next.js"],
+  ["Mobile apps", "Kotlin, Swift, React Native"],
+  ["Servers", "Node.js, PostgreSQL, C#"],
+  ["Machine learning", "Python, Polars, LightGBM"],
 ] as const;
 
 const EMAIL = "edmundlzen@gmail.com";
@@ -123,22 +123,26 @@ function Hero({ again }: { again?: boolean }) {
 function Skills() {
   return (
     <section data-stop="2" className="relative h-screen">
-      <h2 className="sr-only">Skills</h2>
       <div
         data-words="2"
         className="absolute inset-x-0 top-0 flex h-screen flex-col justify-center px-6 [height:100svh] md:px-10"
       >
         {/* Written on the directory in the lobby, when there is a lobby */}
-        <dl className="directory space-y-5">
-          {SKILLS.map(([name, made]) => (
-            <div key={name}>
-              <dt className="font-carved text-4xl leading-tight text-graphite md:text-5xl">
-                {name}
-              </dt>
-              <dd className="text-xl text-graphite">{made}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="directory">
+          <h2 className="mb-6 font-carved text-5xl leading-none text-graphite md:text-6xl">
+            What I build
+          </h2>
+          <dl className="space-y-4">
+            {SKILLS.map(([name, made]) => (
+              <div key={name}>
+                <dt className="font-carved text-3xl leading-tight text-graphite md:text-4xl">
+                  {name}
+                </dt>
+                <dd className="text-xl text-graphite">{made}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </div>
     </section>
   );

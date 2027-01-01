@@ -262,7 +262,13 @@ export default function Story({
   );
   return (
     <Slides slides={slide}>
-      <Floor {...{ cast, slides }} {...slide} />
+      <Floor
+        cast={cast}
+        slides={slides}
+        step={slide.step}
+        run={slide.run}
+        shown={slide.shown}
+      />
     </Slides>
   );
 }

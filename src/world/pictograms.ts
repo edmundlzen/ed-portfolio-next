@@ -109,14 +109,60 @@ const screen = (
 
 // ---- the skills -------------------------------------------------------------------
 
+const phone = screen([0, 0, 0], [34, 7, 62], 5);
+
+// By the names on the directory. Each has something on it that says what it is
 export const SKILL_SIGNS: Record<string, Pictogram> = {
-  Web: [...block(13, 0, 0, 30, 24, 4), ...screen([0, 9, 10], [56, 7, 42], 5)],
-  Mobile: screen([0, 0, 0], [34, 7, 62], 5),
-  Backend: [0, 17, 34].flatMap((z) => block(0, 0, z, 44, 44, 11)),
-  Data: [
-    ...block(0, 0, 0, 14, 14, 16),
-    ...block(21, 0, 0, 14, 14, 36),
-    ...block(42, 0, 0, 14, 14, 58),
+  // A web page, open on a monitor
+  "Web apps": [
+    ...block(16, 0, 0, 30, 24, 4),
+    ...screen([0, 9, 10], [62, 7, 46], 4, [
+      ...[8, 13, 18].map((x) => round(x, 47.5, 1.5)),
+      plate(6.5, 16.5, 49, 27),
+    ]),
+    ...[
+      plate(11, 35, 18, 4),
+      plate(11, 29, 15, 2),
+      plate(11, 25, 15, 2),
+      plate(11, 21, 15, 2),
+      plate(33, 21, 18, 18),
+    ].map((shape) => onLeft(16, shape)),
+  ],
+  // A picture, two lines and a button
+  "Mobile apps": [
+    ...phone,
+    ...[
+      plate(8, 37, 18, 16),
+      plate(8, 29.5, 18, 3),
+      plate(8, 23.5, 12, 3),
+      plate(8, 9, 18, 8),
+    ].map((shape) => onLeft(7, shape, false)),
+  ],
+  // Three in a rack, with their vents and lights
+  Servers: [0, 18, 36].flatMap((z) => [
+    ...block(0, 0, z, 48, 40, 12),
+    ...[6, 11, 16, 21].map((x) => onLeft(40, plate(x, z + 3, 2.2, 6))),
+    onLeft(40, round(40, z + 6, 2.2)),
+  ]),
+  // Points, and the line through them
+  "Machine learning": [
+    ...block(0, 0, 0, 62, 6, 52),
+    onLeft(6, plate(8, 8, 46, 2)),
+    onLeft(6, plate(8, 8, 2, 37)),
+    onLeft(6, [
+      [14, 13],
+      [52, 39],
+      [52, 42],
+      [14, 16],
+    ]),
+    ...[
+      [17, 22],
+      [25, 15],
+      [29, 31],
+      [37, 23],
+      [41, 41],
+      [49, 31],
+    ].map(([x = 0, z = 0]) => onLeft(6, round(x, z, 2.4))),
   ],
 };
 
@@ -298,9 +344,9 @@ export const THINGS = {
   person: someone(0, 0, standing),
   glad: someone(0, 0, reaching),
   reader: someone(0, 0, reading),
-  phone: SKILL_SIGNS.Mobile as Pictogram,
-  server: SKILL_SIGNS.Backend as Pictogram,
-  computer: SKILL_SIGNS.Web as Pictogram,
+  phone,
+  server: SKILL_SIGNS.Servers as Pictogram,
+  computer: SKILL_SIGNS["Web apps"] as Pictogram,
   dashboard: PROJECT_SIGNS[0] as Pictogram,
   bus: PROJECT_SIGNS[1] as Pictogram,
   blocks: PROJECT_SIGNS[2] as Pictogram,
