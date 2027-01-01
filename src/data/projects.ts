@@ -82,7 +82,10 @@ export const projects: Project[] = [
         alt: "Calendar of daily profit and loss",
       },
     ],
-    links: [{ label: "How it works", href: "/stratviz" }],
+    links: [
+      { label: "How it works", href: "/stratviz" },
+      { label: "Source", href: "https://github.com/edmundlzen/stratviz" },
+    ],
   },
   {
     slug: "woodshed",
