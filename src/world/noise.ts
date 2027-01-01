@@ -14,43 +14,33 @@ export function dice(seed: number) {
   };
 }
 
-// A leather heel on a stone floor: one clean knock with a little body under it, and
-// then the ball of the foot, quieter and softer. Bright enough to be clear, with the
-// very top taken off so that it never stings; the hall does the rest.
+// A soft sole on a stone floor: a low, rounded heel and then the ball of the foot,
+// quieter. It lands slowly enough never to click, and is there to be felt more than
+// heard. Nothing in it is so low that a laptop cannot play it.
 function footfall(rate: number, seed: number, kind: Tread) {
   const roll = dice(seed);
   const about = (n: number, by: number) => n * (1 + (roll() * 2 - 1) * by);
   const out = new Float32Array(Math.ceil(rate * 0.45));
   const soften = (pitch: number) => 1 - Math.exp((-2 * Math.PI * pitch) / rate);
-  const hit = (from: number, loud: number, hard: number, low: number) => {
+  const hit = (from: number, loud: number, low: number) => {
     const start = Math.floor(from * rate);
-    // What rings in the sole and the stone: pitch, how long, how loud
-    const rings = (
-      [
-        [about(low, 0.05), 0.024, 0.5],
-        [about(low * 2.15, 0.07), 0.017, 0.42],
-        [about(low * 4.3, 0.1), 0.01, 0.26 * hard],
-        [about(1180, 0.14), 0.0055, 0.15 * hard],
-        [about(2150, 0.16), 0.003, 0.07 * hard],
-      ] as const
-    ).map(([pitch, long, much]) => ({ pitch, long, much }));
-    const [high, deep] = [soften(3400), soften(700)];
-    let [a, b, c] = [0, 0, 0];
+    const [high, deep] = [soften(about(1100, 0.12)), soften(110)];
+    const pitch = about(low, 0.07);
+    let [a, b, c, turn] = [0, 0, 0, 0];
     for (let i = 0; start + i < out.length; i++) {
       const t = i / rate;
-      let sum = 0;
-      for (const { pitch, long, much } of rings)
-        sum += Math.sin(2 * Math.PI * pitch * t) * much * Math.exp(-t / long);
-      // The leather itself: a touch as it lands, and the faintest rub after
+      // It gives a little as the weight comes down
+      turn += (2 * Math.PI * pitch * (1 + 0.35 * Math.exp(-t / 0.012))) / rate;
+      const thud = 0.8 * (Math.sin(turn) + 0.3 * Math.sin(turn * 2.1));
+      // The rubber itself
       a += (roll() * 2 - 1 - a) * high;
       b += (a - b) * high;
       c += (b - c) * deep;
-      sum +=
-        (b - c) *
-        (1.5 * hard * Math.exp(-t / 0.004) + 0.1 * Math.exp(-t / 0.03));
-      // Not quite at once, or it would tick
-      sum *= 1 - Math.exp(-t / 0.0011);
-      out[start + i] = (out[start + i] as number) + sum * loud;
+      const rub = 2.75 * (b - c);
+      const sum = thud * Math.exp(-t / 0.026) + rub * Math.exp(-t / 0.022);
+      const landed = 1 - Math.exp(-t / 0.005);
+      out[start + i] =
+        (out[start + i] as number) + sum * landed * landed * loud;
     }
   };
   // Snow gives way in a great many small places, and is then pressed flat
@@ -75,22 +65,23 @@ function footfall(rate: number, seed: number, kind: Tread) {
     }
   };
   if (kind === "walk") {
-    hit(0, 1, 1, 148);
-    hit(about(0.098, 0.08), 0.3, 0.5, 196);
+    hit(0, 1, 150);
+    hit(about(0.085, 0.1), 0.45, 188);
   } else if (kind === "run") {
-    hit(0, 1, 0.85, 128);
-    hit(about(0.042, 0.12), 0.42, 0.55, 172);
+    hit(0, 1, 135);
+    hit(about(0.043, 0.1), 0.45, 188);
   } else if (kind === "land") {
-    hit(0, 1, 0.7, 104);
-    hit(about(0.024, 0.15), 0.7, 0.65, 126);
+    hit(0, 1, 118);
+    hit(about(0.024, 0.15), 0.7, 140);
   } else {
-    hit(0, 0.16, 0, 96);
+    hit(0, 0.16, 96);
     crunch(0, 1, 0.1);
     crunch(about(0.1, 0.1), 0.6, 0.09);
   }
   // All as loud as each other, however they happen to fall
   const sum = out.reduce((all, v) => all + v * v, 0);
-  const level = 0.1 / Math.sqrt(sum / (rate * 0.12));
+  const level =
+    (kind === "snow" ? 0.1 : 0.075) / Math.sqrt(sum / (rate * 0.12));
   const end = rate * 0.06;
   return out.map((v, i) => v * level * Math.min((out.length - 1 - i) / end, 1));
 }

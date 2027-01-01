@@ -108,7 +108,7 @@ up to it, fall in, and you are back at the start.
   (`Hint.tsx`). These words are all black or all white, whichever suits most of what is
   behind them, over a softened patch of the room (`.patch`).
   It is the only part with sound, which M turns off and the browser remembers. The sound
-  is quiet and clean: a clear heel and toe that the hall carries, a soft crunch in the
+  is quiet and clean: soft soles, low and rounded, that the hall barely carries, a soft crunch in the
   snow, and one chord so low and still that it is only noticed when it stops.
 - **The marks at the right edge** are the walk in short, and open into names. A long way
   is a cut, and then the last few steps (`goto` in `World.tsx`).

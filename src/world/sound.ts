@@ -6,8 +6,10 @@ import { BAY, OPENING, ROOM } from "./layout";
 import { dice, type Noises, type Tread } from "./noise";
 
 const LEVEL = 0.9; // all of it: something to notice only when it stops
-const DRY = 0.18; // how much of a step is heard at their feet
-const WET = 0.32; // and how much comes back from the hall
+// How much of a step is heard at their feet, and how much comes back from around
+// them: in the hall, and out in the snow, where nothing rings
+const HALL = { near: 0.2, back: 0.1 };
+const SNOW = { near: 0.29, back: 0.032 };
 const within = (n: number, low: number, high: number) =>
   Math.min(Math.max(n, low), high);
 
@@ -167,8 +169,8 @@ export class Sound {
 
   step(kind: Tread, force: number, at = this.audio.currentTime) {
     const { audio } = this;
-    // Out in the snow nothing rings
     const { out } = this.was;
+    const heard = out ? SNOW : HALL;
     const all = this.steps[out ? "snow" : kind];
     let k = Math.floor(this.roll() * all.length);
     if (k === this.last) k = (k + 1) % all.length;
@@ -184,10 +186,10 @@ export class Sound {
     const side = audio.createStereoPanner();
     side.pan.value = this.left ? -0.1 : 0.1;
     const near = audio.createGain();
-    near.gain.value = out ? DRY * 1.6 : DRY;
+    near.gain.value = heard.near;
     loud.connect(side).connect(near).connect(this.dry);
     const back = audio.createGain();
-    back.gain.value = out ? WET * 0.1 : WET;
+    back.gain.value = heard.back;
     loud.connect(back).connect(this.echo);
     source.start(at);
   }
