@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { type Project } from "~/data/projects";
 import { stopOfCase } from "~/world/path";
@@ -106,7 +107,7 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
       className="relative h-[145vh]"
     >
       <div data-stop={stopOfCase(index) + 1} className="absolute top-[45vh]" />
-      <div className="sticky top-0 mx-auto grid h-screen max-w-7xl grid-rows-[62%_1fr] gap-x-12 px-6 [height:100svh] md:grid-cols-12 md:grid-rows-1 md:items-center md:px-10">
+      <div className="stand sticky top-0 mx-auto grid h-screen max-w-7xl grid-rows-[62%_1fr] gap-x-12 px-6 [height:100svh] md:grid-cols-12 md:grid-rows-1 md:items-center md:px-10">
         <div
           className={
             "h-full py-16 md:col-span-8 md:h-1/2 md:py-0 " +
@@ -162,6 +163,7 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
         </div>
         {/* Above the glass, or its links could not be reached on a phone */}
         <div
+          data-words={`${stopOfCase(index)} ${stopOfCase(index) + 1}`}
           className={
             "pointer-events-none relative z-10 md:col-span-4 [&_:is(a,button)]:pointer-events-auto " +
             (flipped ? "md:order-1" : "")
@@ -171,25 +173,35 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
             {project.title}
           </h3>
           <p className="mt-2 max-w-xs text-lg leading-snug text-graphite md:mt-3">
-            {withHandles(project.summary)}
+            {project.summary}
           </p>
-          {project.tech.length > 0 && (
-            <p className="mt-2 text-ash md:mt-3">{project.tech.join(", ")}</p>
-          )}
+          <p className="mt-2 text-ash md:mt-3">
+            {withHandles(project.role)}
+            {project.tech.length > 0 && (
+              <span className="block max-md:[@media(max-height:720px)]:hidden">
+                {project.tech.join(", ")}
+              </span>
+            )}
+          </p>
           {project.links && (
-            <div className="mt-1 flex gap-x-6 text-lg text-graphite md:mt-2">
-              {project.links.map(({ label, href }) => (
-                <a
-                  key={href}
-                  href={href}
-                  {...(href.startsWith("/")
-                    ? {}
-                    : { target: "_blank", rel: "noreferrer" })}
-                  className="plain-link py-2"
-                >
-                  {label}
-                </a>
-              ))}
+            <div className="mt-2 flex items-center gap-x-6 text-lg text-graphite md:mt-4">
+              {project.links.map(({ label, href }) =>
+                href.startsWith("/") ? (
+                  <Link key={href} href={href} scroll={false} className="key">
+                    {label}
+                  </Link>
+                ) : (
+                  <a
+                    key={href}
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="plain-link py-2"
+                  >
+                    {label}
+                  </a>
+                )
+              )}
             </div>
           )}
           {project.media.length > 1 && (

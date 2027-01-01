@@ -3,6 +3,7 @@ import { Analytics } from "@vercel/analytics/react";
 import localFont from "next/font/local";
 import { Alegreya_Sans, Fraunces, Marcellus, Sora } from "next/font/google";
 
+import Stage from "~/components/Stage";
 import "~/styles/globals.css";
 
 const mono = localFont({
@@ -48,7 +49,7 @@ const MyApp: AppType = ({ Component, pageProps }) => {
     <div
       className={`${mono.variable} ${serif.variable} ${sans.variable} ${carved.variable} ${body.variable} font-sans`}
     >
-      <Component {...pageProps} />
+      <Stage Component={Component} pageProps={pageProps as object} />
       <Analytics />
     </div>
   );

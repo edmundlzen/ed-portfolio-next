@@ -3,7 +3,16 @@
 // A walkable version only has to stop calling poseAt() and drive the pose
 // itself: the world does not know or care that it is being scrolled.
 
-import { CASES, GLASS, MODEL, PLINTH, ROOM, caseZ, focal } from "./layout";
+import {
+  DIRECTORY,
+  CASES,
+  GLASS,
+  MODEL,
+  PLINTH,
+  ROOM,
+  caseZ,
+  focal,
+} from "./layout";
 
 export interface Pose {
   x: number;
@@ -67,7 +76,7 @@ const BEFORE_TALL = pose(0, 66, -500, 0, -0.147);
 const WIDE: Pose[] = [
   BEFORE_WIDE, // 0 the model
   pose(0, 1.9, -62, 0, 0.13), // 1 in the car park
-  pose(0, 1.8, 31, 0, 0.2), // 2 inside
+  pose(-0.7, 1.8, 32, 0, 0.1), // 2 inside, at the directory
   ...visit(false),
   pose(0, 1.95, MODEL.z - 24, 0, 0.05), // the model again
   outward(BEFORE_WIDE),
@@ -76,7 +85,7 @@ const WIDE: Pose[] = [
 const TALL: Pose[] = [
   BEFORE_TALL,
   pose(0, 1.9, -78, 0, 0.17),
-  pose(0, 1.8, 31, 0, 0.2),
+  pose(DIRECTORY.x + 0.1, 1.9, 32, 0, 0.04),
   ...visit(true),
   pose(0, 1.95, MODEL.z - 24, 0, 0.05),
   outward(BEFORE_TALL),
@@ -88,6 +97,25 @@ export const LAST_STOP = WIDE.length - 1;
 // 0 looking at a model, 1 standing in it
 export const scaleAt = (stop: number) =>
   Math.min(ramp(0, 2, stop), ramp(LAST_STOP, LAST_STOP - 1.4, stop));
+
+// The places there are names for at the edge of the page, and how far along them
+// a stop is: 2.5 is half way from the third to the fourth
+export const PLACE_STOPS = [
+  0,
+  2,
+  ...Array.from({ length: CASES - 1 }, (_, i) => stopOfCase(i)),
+  LAST_STOP - 1,
+];
+export function placeAt(stop: number) {
+  const next = PLACE_STOPS.findIndex((each) => each > stop);
+  if (next < 0)
+    return PLACE_STOPS.length - 1 + Math.max(stop - LAST_STOP + 1, 0);
+  const i = next - 1;
+  // There are two stops at a case
+  const from = (PLACE_STOPS[i] as number) + (i > 1 ? 1 : 0);
+  const to = PLACE_STOPS[next] as number;
+  return i + Math.max((stop - from) / (to - from), 0);
+}
 
 const ramp = (from: number, to: number, k: number) => {
   const t = Math.min(Math.max((k - from) / (to - from), 0), 1);
@@ -195,6 +223,9 @@ export function poseAt(stop: number, tall: boolean): Pose {
     i > FIRST_CASE_STOP && i < LAST_STOP - 1 && (i - FIRST_CASE_STOP) % 2 === 1;
   let x = a.x + (b.x - a.x) * ramp(0, 1, k);
   let yaw = 0;
+  // In through the middle of the door, and round the directory, not through it
+  if (i === 1) x = a.x + (b.x - a.x) * settle(16.5, b.z, z);
+  if (i === 2) x = a.x + (b.x - a.x) * settle(a.z, DIRECTORY.z - 0.5, z);
   if (leaving) {
     const [gone, all] = [z - a.z, b.z - a.z];
     x = aside(a.x, b.x, gone, all);
@@ -318,6 +349,18 @@ export function restFrom(
   if (after - before < screen * 1.25 || left < screen * 0.35)
     return Number.isFinite(ahead) ? ahead : y;
   return y;
+}
+
+// Words stay where they are on the screen. They come up out of the distance as
+// you get to what they are about, and pass you by as you leave it.
+export function wordsAt(stop: number, from: number, to: number) {
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const ahead = Math.min(Math.max(from - stop, 0) / 0.5, 1);
+  const behind = Math.min(Math.max(stop - to, 0) / 0.42, 1);
+  return {
+    opacity: ease(1 - ahead) * ease(1 - behind),
+    scale: 1 - 0.07 * ease(ahead) + 0.1 * behind * behind,
+  };
 }
 
 // Reads the sections off the page and returns scroll position → stop

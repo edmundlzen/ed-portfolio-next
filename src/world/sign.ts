@@ -1,72 +1,82 @@
-import { SIGN } from "./layout";
+import { DIRECTORY, SIGN } from "./layout";
+import { PROJECT_SIGNS, SKILL_SIGNS, drawPictogram } from "./pictograms";
 
-const PAPER = "#eef2f3";
-const FAINT = "rgb(238 242 243 / 0.62)";
-const HAIR = "rgb(238 242 243 / 0.28)";
+// Dark words on white card, and a drawing beside them. There is nothing else on a
+// sign: no panel, no rules, two margins, and a good deal of it left empty. What is
+// drawn here is only where the ink is; the shader has the card and the light on it.
 
-// Sets the panel of a lectern: the number of the exhibit, its name, a line
-// about it, and what it is made of. The words come from the label on the page.
-export function write(label: HTMLElement, number: number) {
-  const width = 1280;
-  const height = Math.round((width * SIGN.h) / SIGN.w);
+const WIDTH = 1280;
+const EDGE = 104;
+
+function card(ratio: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = WIDTH;
+  canvas.height = Math.round(WIDTH * ratio);
   const ink = canvas.getContext("2d");
-  if (!ink) return canvas;
-  ink.fillStyle = "#1a2024";
-  ink.fillRect(0, 0, width, height);
-
-  const heading = label.querySelector("h3");
-  const [summary, tech] = Array.from(label.querySelectorAll("p"));
-  const carved = heading ? getComputedStyle(heading).fontFamily : "serif";
-  const body = summary ? getComputedStyle(summary).fontFamily : "sans-serif";
-  const text = (element?: Element | null) => element?.textContent ?? "";
-
-  const edge = 72;
-  const column = 300; // where everything but the number begins
-  const rule = (y: number, from = column) => {
-    ink.fillStyle = HAIR;
-    ink.fillRect(from, y, width - edge - from, 2);
+  if (!ink) return null;
+  ink.fillStyle = "#fff";
+  ink.fillRect(0, 0, WIDTH, canvas.height);
+  ink.fillStyle = "#000";
+  const type = (size: number, like: Element) => {
+    ink.font = `${size}px ${getComputedStyle(like).fontFamily}`;
   };
-  // Returns the baseline of the last line
-  const set = (words: string, y: number, size: number, lead: number) => {
+  // From the edge of the first letter. Returns the baseline of the last line
+  const set = (words: string, x: number, base: number, lead: number) => {
+    const put = (line: string, y: number) =>
+      ink.fillText(line, x + ink.measureText(line).actualBoundingBoxLeft, y);
     let line = "";
     for (const word of words.split(/\s+/)) {
       const longer = line ? `${line} ${word}` : word;
-      if (line && ink.measureText(longer).width > width - edge - column) {
-        ink.fillText(line, column, y);
-        y += size * lead;
+      if (line && ink.measureText(longer).width > WIDTH - EDGE - x) {
+        put(line, base);
+        base += lead;
         line = word;
       } else line = longer;
     }
-    ink.fillText(line, column, y);
-    return y;
+    put(line, base);
+    return base;
   };
+  // How tall the capitals are, in the type last chosen
+  const capital = () => ink.measureText("H").actualBoundingBoxAscent;
+  return { canvas, ink, type, set, capital };
+}
 
-  ink.fillStyle = PAPER;
-  ink.font = `190px ${carved}`;
-  ink.fillText(String(number), edge - 8, 206);
+// The face of a lectern: a drawing, the name, and a line about it. The words come
+// from the label on the page.
+export function write(label: HTMLElement, i: number) {
+  const sign = card(SIGN.h / SIGN.w);
+  const heading = label.querySelector("h3");
+  const summary = label.querySelector("p");
+  if (!sign || !heading || !summary) return document.createElement("canvas");
+  const column = 424;
+  const figure = PROJECT_SIGNS[i];
+  sign.type(104, heading);
+  if (figure) drawPictogram(sign.ink, figure, EDGE, 196 - sign.capital(), 232);
+  const base = sign.set(heading.textContent ?? "", column, 196, 110);
+  sign.type(56, summary);
+  sign.set(summary.textContent ?? "", column, base + 98, 70);
+  return sign.canvas;
+}
 
-  ink.font = `108px ${carved}`;
-  const y = set(text(heading), 150, 108, 1.02);
-  ink.font = `500 54px ${body}`;
-  ink.fillStyle = PAPER;
-  set(text(summary), y + 84, 54, 1.2);
-
-  // What it is and what it is made of, along the foot
-  const rows = [
-    ["Type", label.dataset.kind ?? ""],
-    ["Made with", text(tech)],
-  ].filter((row): row is [string, string] => !!row[1]);
-  rows.forEach(([name, value], i) => {
-    const base = height - edge - (rows.length - 1 - i) * 78;
-    rule(base - 56, edge);
-    ink.font = `500 48px ${body}`;
-    ink.fillStyle = FAINT;
-    ink.fillText(name, edge, base);
-    ink.fillStyle = PAPER;
-    ink.fillText(value, column, base);
+// The directory in the lobby: what goes on in the building, from the list on the
+// page. The lower part of the stone is left alone.
+export function writeDirectory(list: HTMLElement) {
+  const { w, h, edge } = DIRECTORY;
+  const sign = card((h - 2 * edge - 0.12) / (2 * (w - edge)));
+  if (!sign) return document.createElement("canvas");
+  const [margin, column] = [136, 424];
+  Array.from(list.children).forEach((floor, i) => {
+    const [name, made] = [floor.querySelector("dt"), floor.querySelector("dd")];
+    if (!name || !made) return;
+    const top = 150 + i * 372;
+    const figure = SKILL_SIGNS[name.textContent ?? ""];
+    sign.type(128, name);
+    // From the top of the capitals to the foot of the line below
+    const tall = 102 + sign.capital();
+    if (figure) drawPictogram(sign.ink, figure, margin, top + 214 - tall, tall);
+    sign.set(name.textContent ?? "", column, top + 112, 0);
+    sign.type(67, made);
+    sign.set(made.textContent ?? "", column, top + 214, 80);
   });
-  return canvas;
+  return sign.canvas;
 }

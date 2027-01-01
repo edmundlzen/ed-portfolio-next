@@ -13,6 +13,7 @@ export interface Project {
   title: string;
   kind: string;
   summary: string;
+  role: string; // what I was, and when
   tech: string[];
   media: ProjectMedia[];
   links?: ProjectLink[];
@@ -25,7 +26,8 @@ export const projects: Project[] = [
     title: "PanduLink",
     kind: "Android apps",
     summary:
-      "Wireless CarPlay and Android Auto for Malaysian cars that shipped with neither. On sale now.",
+      "Adds wireless CarPlay and Android Auto to Malaysian cars using a spare Android phone.",
+    role: "Founder and sole developer, 2026",
     tech: ["Kotlin", "Next.js", "Cloudflare", "Postgres"],
     media: [
       {
@@ -47,7 +49,8 @@ export const projects: Project[] = [
     title: "Causeway VTL Ticket Info",
     kind: "Telegram bot",
     summary:
-      "Instant alerts for scarce cross-border bus tickets. Grew to 7,000+ users with zero marketing.",
+      "Posts new bus tickets between Singapore and Malaysia on Telegram before they sell out. Had over 7,000 users.",
+    role: "Founder and sole developer, 2022",
     tech: ["Python", "Telegram"],
     media: [
       {
@@ -55,13 +58,15 @@ export const projects: Project[] = [
         alt: "One of the messages of a successfully scraped ticket",
       },
     ],
+    links: [{ label: "How it works", href: "/causeway-vtl" }],
   },
   {
     slug: "stratviz",
     title: "StratViz",
     kind: "Web app",
     summary:
-      "Snap blocks together into a trading strategy. Two years of backtest rerun on every edit.",
+      "Build a trading strategy with blocks and backtest it in the browser.",
+    role: "Sole developer, 2026",
     tech: ["TypeScript", "Next.js", "DuckDB"],
     media: [
       {
@@ -77,13 +82,15 @@ export const projects: Project[] = [
         alt: "Calendar of daily profit and loss",
       },
     ],
+    links: [{ label: "How it works", href: "/stratviz" }],
   },
   {
     slug: "woodshed",
     title: "Woodshed",
     kind: "Mac app",
     summary:
-      "Teaches piano pieces over MIDI. It listens, waits, and shows where each finger goes.",
+      "Teaches you piano pieces on your own piano and shows which fingers to use.",
+    role: "Sole developer, 2026",
     tech: ["Swift", "SwiftUI", "Metal"],
     media: [
       {
@@ -95,13 +102,14 @@ export const projects: Project[] = [
         alt: "The chords of a passage, named above the score",
       },
     ],
+    links: [{ label: "How it works", href: "/woodshed" }],
   },
   {
     slug: "trading-research",
     title: "Trading Research",
     kind: "Research",
-    summary:
-      "Over 400 studies looking for an edge in Nasdaq futures. Most had their rules fixed before the results.",
+    summary: "Over 400 studies on whether Nasdaq futures can be predicted.",
+    role: "Sole researcher, 2026 and ongoing",
     tech: ["Python", "Polars", "LightGBM"],
     media: [
       {
@@ -129,13 +137,15 @@ export const projects: Project[] = [
         alt: "Order flow predicts at most 0.2 points per trade, and a trade costs about 1",
       },
     ],
+    links: [{ label: "How it works", href: "/trading-research" }],
   },
   {
     slug: "uthm-ride",
     title: "UTHM Ride",
     kind: "Telegram Mini App",
     summary:
-      "Students post a ride, drivers bid for it live. Runs entirely inside Telegram.",
+      "Students post a ride and drivers bid for it, all inside Telegram.",
+    role: "Sole developer, 2026",
     tech: ["Next.js", "Supabase", "Leaflet"],
     media: [
       {
@@ -144,6 +154,7 @@ export const projects: Project[] = [
       },
     ],
     links: [
+      { label: "How it works", href: "/uthm-ride" },
       { label: "Source", href: "https://github.com/edmundlzen/uthm-ride" },
     ],
   },
@@ -151,8 +162,8 @@ export const projects: Project[] = [
     slug: "ai-finance-app",
     title: "AI Finance App",
     kind: "Web app",
-    summary:
-      "Personal investment advice from evolutionary algorithms. Sole developer, contract, 2024.",
+    summary: "Gives personal investment advice using evolutionary algorithms.",
+    role: "Sole developer, contract, 2024",
     tech: ["React", "Node.js", "Express"],
     media: [
       {
@@ -165,8 +176,8 @@ export const projects: Project[] = [
     slug: "scan-and-go",
     title: "Scan & Go",
     kind: "Mobile app",
-    summary:
-      "Shoppers scan items in store, then check out with one QR code. Freelance, 2022.",
+    summary: "Shoppers scan items in store, then check out with one QR code.",
+    role: "Freelance, 2022",
     tech: ["React Native", "Firebase"],
     media: [
       {
@@ -192,7 +203,8 @@ export const projects: Project[] = [
     title: "AsiaPacTalents",
     kind: "Web apps",
     summary:
-      "Several internal web apps, still in daily use. Part-time developer, 2023.",
+      "Internal form builder that saves answers to Google Sheets. Still used daily.",
+    role: "Part-time developer, 2023",
     tech: [],
     media: [
       {
@@ -205,8 +217,8 @@ export const projects: Project[] = [
     slug: "healthcare-system",
     title: "Healthcare System",
     kind: "Android app",
-    summary:
-      "Patients track their health and book nutritionists. Freelance, 2022.",
+    summary: "Patients track their health and book nutritionists.",
+    role: "Freelance, 2022",
     tech: ["Kotlin", "Android SDK", "Firebase"],
     media: [
       {
@@ -219,8 +231,8 @@ export const projects: Project[] = [
     slug: "pinkfredor-music-player",
     title: "Pinkfredor Music Player",
     kind: "Web app",
-    summary:
-      "Streams your own music from Google Drive. Built with @BenjaminThio & @Tiffceet.",
+    summary: "Streams your own music from Google Drive.",
+    role: "With @BenjaminThio & @Tiffceet, 2021",
     tech: ["React", "Firebase"],
     media: [
       {
@@ -237,8 +249,8 @@ export const projects: Project[] = [
     slug: "jawab-my",
     title: "Jawab.my",
     kind: "Web app",
-    summary:
-      "Students ask and answer homework questions. Typed from database to browser.",
+    summary: "A forum where students ask and answer homework questions.",
+    role: "Personal project, 2022",
     tech: ["Next.js", "tRPC", "Prisma"],
     media: [
       {

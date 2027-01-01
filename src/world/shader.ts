@@ -21,6 +21,7 @@ export const KIND = {
   words: 16,
   frame: 17,
   pane: 18,
+  directory: 19,
 } as const;
 
 export const VERTEX = `#version 300 es
@@ -195,6 +196,38 @@ float standAt(float z) {
 )}) / ${f(L.CASE_GAP)} + 0.5), 0.0, ${f(L.CASES - 1)});
 }
 const float AHEAD = 6.0;
+// A small lamp up in the dark, turned toward something: brightest where it points,
+// fainter further from it, and only as strong as the angle it arrives at.
+float lampAt(vec3 p, vec3 n, vec3 from, vec3 toward, float wide) {
+  vec3 l = from - p, axis = toward - from;
+  float d = dot(l, l), far = dot(axis, axis);
+  vec3 u = l * inversesqrt(d);
+  float off = dot(-u, axis * inversesqrt(far));
+  return smoothstep(wide, mix(wide, 1.0, 0.85), off) * max(dot(n, u), 0.0) * far / d;
+}
+// Every sign has one, above it and to one side
+vec3 signLight(vec3 p, vec3 n) {
+  const vec3 SLAB = vec3(${f(L.DIRECTORY.x)}, ${f(L.DIRECTORY.h)}, ${f(
+  L.DIRECTORY.z
+)});
+  vec3 from = SLAB + vec3(-2.3, 2.4, -3.2);
+  float lit = lampAt(p, n, from, SLAB + vec3(-0.15, -1.45, 0.0), 0.80);
+  // What the slab keeps from the floor behind it
+  if (p.z > SLAB.z + ${f(L.DIRECTORY.deep - 0.01)}) {
+    vec3 at = mix(from, p, (SLAB.z - from.z) / (p.z - from.z));
+    vec2 gap = vec2(abs(at.x - SLAB.x) - ${f(L.DIRECTORY.w)}, at.y - SLAB.y);
+    lit *= smoothstep(-0.10, 0.10, max(gap.x, gap.y));
+  }
+  float i = clamp(floor((p.z + 1.0 - ${f(L.CASE_FIRST + L.LECTERN.z)}) / ${f(
+  L.CASE_GAP
+)} + 0.5), 0.0, ${f(L.CASES - 2)});
+  float side = mod(i, 2.0) > 0.5 ? -1.0 : 1.0;
+  vec3 face = vec3(${f(L.LECTERN.x)} * side, ${f(
+  (L.LECTERN.lip[0] + L.LECTERN.back[0]) / 2
+)}, ${f(L.CASE_FIRST + L.LECTERN.z)} + i * ${f(L.CASE_GAP)});
+  lit += 0.62 * lampAt(p, n, face + vec3(0.75 * side, 1.7, -0.75), face, 0.93);
+  return vec3(1.0, 0.93, 0.83) * 0.46 * lit;
+}
 // It is cool and perfectly even, a clean rectangle on the floor, as if one office
 // panel had been left on. The only warm light in the room is under the glass.
 vec3 spill(vec3 p, vec3 n) {
@@ -205,7 +238,7 @@ vec3 spill(vec3 p, vec3 n) {
   float edge = uKind == ${
     KIND.plinth
   } ? smoothstep(0.2, 0.6, up) * smoothstep(1.0, 0.9, up) : 0.0;
-  return vec3(0.84, 0.92, 1.0) * pool * (0.012 + 0.030 * up + 0.040 * front + 0.14 * edge);
+  return signLight(p, n) + vec3(0.84, 0.92, 1.0) * pool * (0.012 + 0.030 * up + 0.040 * front + 0.14 * edge);
 }
 // The same for what stands on it, whose shadows are known already
 vec3 shown() { return fade(vec3(1.0), vec3(0.017, 0.019, 0.024)); }
@@ -372,12 +405,15 @@ vec3 ground(vec3 p, vec3 rd) {
   )}), vec2(${f((L.BUILDING.w + L.LOT.side) * L.MODEL.scale + 0.1)}, ${f(
   ((L.LOT.back - L.ROOM.near + L.LOT.deep) / 2) * L.MODEL.scale + 0.1
 )}));
+  float slab = fromBox(p.xz - vec2(${f(L.DIRECTORY.x)}, ${f(
+  L.DIRECTORY.z
+)}), vec2(${f(L.DIRECTORY.w)}, ${f(L.DIRECTORY.deep)}));
   float side = min(${f(L.ROOM.w)} - abs(p.x), ${f(L.ROOM.far)} - p.z);
   vec3 c = mix(vec3(0.43, 0.475, 0.50), vec3(0.93, 0.94, 0.935), clamp(spill(p.xz) + 0.14 * pool(p.xz), 0.0, 1.0));
   float k = 0.10 + 0.62 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 3.0);
   c = mix(c, mirrored(p, vec3(rd.x, max(-rd.y, 1e-3), rd.z)), k);
   return c * (1.0 - 0.30 * exp(-near * 1.3)) * (1.0 - 0.34 * exp(-fromCases(p.xz) * 2.2))
-    * (1.0 - 0.32 * exp(-stand * 1.5)) * (1.0 - 0.18 * exp(-side * 0.6));
+    * (1.0 - 0.32 * exp(-stand * 1.5)) * (1.0 - 0.38 * exp(-slab * 2.0)) * (1.0 - 0.18 * exp(-side * 0.6));
 }
 
 vec3 room(vec3 p, vec3 n) {
@@ -462,6 +498,18 @@ vec3 snow(vec3 p, float into, float px) {
   return c;
 }
 
+// ---- the signs ---------------------------------------------------------------
+
+vec3 whiteCard(vec3 p, vec3 n) {
+  vec3 c = lighting(n) * 1.06 * (1.0 - 0.20 * exp(-p.y * 3.0));
+  if (p.y < 0.034) c *= 0.45; // the shadow it stands in
+  return n.z < -0.3 && n.y < -0.05 ? c * 0.94 : c;
+}
+// The same card with words on it
+vec3 printed(vec3 p, vec3 n, vec2 uv) {
+  return mix(vec3(0.011, 0.015, 0.019), whiteCard(p, n), texture(uWork, uv, -0.6).r);
+}
+
 // ---- one point on something --------------------------------------------------
 
 void main() {
@@ -540,7 +588,9 @@ void main() {
     // The sky, and after dark a moon somewhere. All the way there it is a little
     // brighter than the wall around it
     col = fade(BEYOND, vec3(0.003) + vec3(0.012, 0.031, 0.078) * late);
-    clear = max(clear, uSeen * 0.8);
+    // Light comes through haze better than walls do, but not through weather: on
+    // the way down to the car park it has to be gone before the hall is
+    clear = max(clear, uSeen * 0.8 * exp(-pow(max(uMurk - 1.0, 0.0) / 60.0, 1.5)));
   } else if (uKind == ${KIND.plinth}) {
     if (n.y > 0.9) col = standTop(p);
     else col = lighting(n) * 1.07 * (0.985 + 0.03 * fbm(p * 0.9)) * (1.0 - 0.22 * exp(-p.y * 5.0));
@@ -575,9 +625,15 @@ void main() {
   (STUFF.ink + 0.7 * STUFF.plaster) / 2
 )} ? vec3(0.56, 0.575, 0.59) : vec3(1.0));
   } else if (uKind == ${KIND.sign}) {
-    col = lighting(n) * 1.06 * (1.0 - 0.20 * exp(-p.y * 3.0));
-    if (p.y < 0.034) col *= 0.45; // the shadow it stands in
-    if (n.z < -0.3 && n.y < -0.05) col *= 0.94;
+    col = whiteCard(p, n);
+  } else if (uKind == ${KIND.directory}) {
+    vec2 uv = vec2(vLocal.x - ${f(
+      L.DIRECTORY.x - L.DIRECTORY.w + L.DIRECTORY.edge
+    )}, ${f(L.DIRECTORY.h - L.DIRECTORY.edge)} - vLocal.y)
+      / vec2(${f(2 * (L.DIRECTORY.w - L.DIRECTORY.edge))}, ${f(
+  L.DIRECTORY.h - 2 * L.DIRECTORY.edge - 0.12
+)});
+    col = printed(p, n, uv);
   } else if (uKind == ${KIND.words}) {
     vec2 uv = vec2(vLocal.x / ${f(L.SIGN.w)}, (${f(
   (L.LECTERN.lip[0] + L.LECTERN.back[0]) / 2
@@ -588,12 +644,7 @@ void main() {
       L.LECTERN.back[1] - L.LECTERN.lip[1]
     )
 )}) * 0.5 + 0.5;
-    col = texture(uWork, uv, -0.6).rgb;
-    // Just inside the edge it is a little deeper
-    vec2 in3 = (0.5 - abs(uv - 0.5)) * vec2(${f(L.SIGN.w * 2)}, ${f(
-  L.SIGN.h * 2
-)});
-    col *= 0.75 + 0.25 * smoothstep(0.0, 0.012, min(in3.x, in3.y));
+    col = printed(p, n, uv);
   } else if (uKind == ${KIND.stand}) {
     col = lighting(n) * 1.05;
     col *= 1.0 - 0.22 * exp(-p.y * 3.0);
@@ -624,8 +675,7 @@ void main() {
     }
   }
   // Models are lit already, pictures light themselves, and words must be read
-  if (uKind == ${KIND.words}) col *= mix(1.0, 0.7, uDusk);
-  else if (uKind != ${KIND.light} && uKind != ${KIND.plate} && uKind != ${
+  if (uKind != ${KIND.light} && uKind != ${KIND.plate} && uKind != ${
   KIND.scene
 } && uKind != ${KIND.building} && !(uKind == ${KIND.plinth} && n.y > 0.9)) {
     bool inside = open_ < 0.5 && p.z > NEAR - 0.01;
@@ -644,11 +694,12 @@ void main() {
   col = pow(clamp(mix(mix(FOG * night(), vec3(0.010, 0.021, 0.050), uOut * uDusk), col, clear), 0.0, 1.0), vec3(1.0 / 2.2));
   // White on white bands badly without a little noise. What people came to look
   // at is marked in the alpha, so that the haze leaves it alone.
-  bool work = uKind == ${KIND.plate} || uKind == ${KIND.words};
+  bool work = uKind == ${KIND.plate};
   // What stands in the cases is half way: never out of focus.
   bool model = uKind == ${KIND.scene} || uKind == ${
   KIND.terminal
-} || uKind == ${KIND.plinth} || uKind == ${KIND.sign};
+} || uKind == ${KIND.plinth} || uKind == ${KIND.sign}
+    || uKind == ${KIND.words} || uKind == ${KIND.directory};
   outColor = vec4(col + (hash(gl_FragCoord.xy) - 0.5) / 255.0, work ? 0.0 : model ? 0.5 : 1.0);
 }`;
 

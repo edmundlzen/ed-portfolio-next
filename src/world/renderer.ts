@@ -78,6 +78,7 @@ export class Renderer {
   private tries = 0;
 
   private signs: WebGLTexture[] = [];
+  private directory: WebGLTexture | null = null;
   private written = new Set<number>();
 
   // Throws when the browser can't do it; the page's own sky stays visible
@@ -127,6 +128,8 @@ export class Renderer {
       scenes: this.model(),
       sign: this.shape(geometry.lectern(), geometry.signPlaces()),
       words: this.shape(geometry.words()),
+      directory: this.shape(geometry.directory()),
+      slab: this.shape(geometry.slab()),
     };
     this.work = Array.from(
       { length: CASES },
@@ -307,6 +310,11 @@ export class Renderer {
     this.written.add(i);
   }
 
+  setDirectory(source: HTMLCanvasElement) {
+    this.directory ??= this.gl.createTexture();
+    if (this.directory) this.upload(this.directory, source);
+  }
+
   private upload(texture: WebGLTexture, source: TexImageSource) {
     const { gl } = this;
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -389,6 +397,7 @@ export class Renderer {
       ...Object.values(this.lit),
       ...this.more.flat().map(({ texture }) => texture),
     ].forEach((texture) => gl.deleteTexture(texture));
+    gl.deleteTexture(this.directory);
     gl.deleteProgram(this.scene);
     gl.deleteProgram(this.mist);
   }
@@ -581,6 +590,11 @@ export class Renderer {
         gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
       });
       draw("sign", KIND.sign);
+      draw("slab", KIND.sign);
+      if (this.directory) {
+        gl.bindTexture(gl.TEXTURE_2D, this.directory);
+        draw("directory", KIND.directory);
+      }
       for (const i of this.written) {
         if (caseZ(i) < from.z) continue;
         gl.bindTexture(gl.TEXTURE_2D, this.signs[i] as WebGLTexture);

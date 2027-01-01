@@ -1,19 +1,22 @@
 import { useEffect, useRef } from "react";
 import {
   LAST_STOP,
+  PLACE_STOPS,
   between,
   closeTo,
   lean,
   measureRests,
   measureStops,
+  placeAt,
   poseAt,
   projectCase,
   restFrom,
   stopOfCase,
+  wordsAt,
   type Pose,
 } from "./path";
 import { Renderer } from "./renderer";
-import { write } from "./sign";
+import { write, writeDirectory } from "./sign";
 
 // How firmly the page follows: fingers on a trackpad, a mouse wheel turned in
 // steps, and nobody, when it finds its own place to rest
@@ -66,6 +69,15 @@ export default function World() {
     const plates = Array.from(
       document.querySelectorAll<HTMLElement>("[data-case]")
     );
+    const words = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-words]")
+    ).map((element) => {
+      const marks = (element.dataset.words ?? "0").split(" ").map(Number);
+      const from = marks[0] ?? 0;
+      const to = marks[1] ?? from;
+      return { element, from, to, opacity: -1 };
+    });
+    const rail = place?.querySelector<HTMLElement>(".index");
     const shown: (Element | null)[] = [];
     const titles: (string | undefined)[] = []; // which picture that is
 
@@ -197,11 +209,33 @@ export default function World() {
         walk(ahead * 0.8);
       }, 320);
     };
+    // The list at the side, pulled along: 2.5 is half way between two places
+    const onScrub = (event: Event) => {
+      const k = (event as CustomEvent<number>).detail;
+      const top = (i: number) => {
+        const stop = PLACE_STOPS[Math.min(i, PLACE_STOPS.length - 1)] ?? 0;
+        const mark = document.querySelector(`[data-stop="${stop}"]`);
+        return (mark?.getBoundingClientRect().top ?? 0) + window.scrollY;
+      };
+      const i = Math.floor(k);
+      const to = top(i) + (top(i + 1) - top(i)) * (k - i);
+      if (closer) look(null);
+      if (!renderer || still) return jump(to);
+      glide = {
+        from: glide?.from ?? window.scrollY,
+        to,
+        speed: glide?.speed ?? 0,
+        firm: FINGERS,
+        loose: true,
+      };
+      wake();
+    };
     const onLights = (event: Event) => {
       off = !(event as CustomEvent<boolean>).detail;
       wake();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (covered()) return;
       if (event.key === "Escape" && closer) return look(null);
       if (!renderer || still || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -295,6 +329,44 @@ export default function World() {
       });
       return playing;
     }
+
+    // They grow and shrink about the middle of the screen, wherever they are on it
+    function centre() {
+      words.forEach(({ element }) => {
+        const { offsetLeft, offsetTop, offsetParent } = element;
+        const box = offsetParent?.matches(".stand")
+          ? (offsetParent as HTMLElement)
+          : null;
+        const x = window.innerWidth / 2 - offsetLeft - (box?.offsetLeft ?? 0);
+        const y = window.innerHeight / 2 - offsetTop - (box?.offsetTop ?? 0);
+        element.style.transformOrigin = `${x}px ${y}px`;
+      });
+    }
+
+    function speak(stop: number) {
+      for (const line of words) {
+        const { opacity, scale } = wordsAt(stop, line.from, line.to);
+        if (opacity === line.opacity) continue;
+        line.opacity = opacity;
+        const { element } = line;
+        const moving = opacity > 0 && opacity < 1;
+        element.style.opacity = String(opacity);
+        element.style.transform = moving ? `scale(${scale})` : "";
+        element.style.willChange = moving ? "transform, opacity" : "";
+        element.toggleAttribute("data-away", opacity < 0.5);
+      }
+    }
+
+    // The keyboard can get to words that are not there yet: go to them
+    const onFocus = (event: FocusEvent) => {
+      const at = (event.target as Element | null)?.closest<HTMLElement>(
+        "[data-words][data-away]"
+      );
+      const line = at && words.find(({ element }) => element === at);
+      if (line) {
+        window.dispatchEvent(new CustomEvent("goto", { detail: line.from }));
+      }
+    };
 
     function frame(now: number) {
       raf = 0;
@@ -426,18 +498,27 @@ export default function World() {
       if (dirty && renderer) {
         renderer.draw(pose, stop, resting && !turning ? null : elapsed, dusk);
         canvas?.setAttribute("data-ready", "");
-        place?.setAttribute("data-world", "");
+        if (!place?.hasAttribute("data-world")) {
+          place?.setAttribute("data-world", "");
+          centre();
+        }
+        speak(stop);
         dirty = false;
       }
+      // The list at the side follows along
+      rail?.style.setProperty("--at", placeAt(stop).toFixed(3));
       if (!resting || playing || turning) wake();
       else last = 0;
     }
 
+    // Something is being read on top of the room
+    const covered = () => !!canvas.closest("[inert]");
     function wake() {
-      if (!raf) raf = requestAnimationFrame(frame);
+      if (!raf && !covered()) raf = requestAnimationFrame(frame);
     }
 
     function onWheel(event: WheelEvent) {
+      if (covered()) return;
       if (!renderer || still || !event.cancelable || event.ctrlKey) return;
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
@@ -476,6 +557,7 @@ export default function World() {
       stopAt = measureStops();
       rests = measureRests();
       renderer?.resize();
+      centre();
       dirty = true;
       wake();
     }
@@ -504,8 +586,13 @@ export default function World() {
       void document.fonts.ready.then(() => {
         plates.forEach((plate, i) => {
           const label = plate.closest("article");
-          if (label) renderer?.setSign(i, write(label, i + 1));
+          if (label) renderer?.setSign(i, write(label, i));
         });
+        const list = place?.querySelector<HTMLElement>(".directory");
+        if (list) {
+          renderer?.setDirectory(writeDirectory(list));
+          place?.setAttribute("data-directory", "");
+        }
         dirty = true;
         wake();
       });
@@ -517,6 +604,11 @@ export default function World() {
       place?.removeAttribute("data-world");
       place?.removeAttribute("data-dusk");
       plates.forEach((plate) => plate.removeAttribute("style"));
+      words.forEach((line) => {
+        line.opacity = -1;
+        line.element.removeAttribute("style");
+        line.element.removeAttribute("data-away");
+      });
     }
 
     // Let the words paint before the shaders compile
@@ -528,13 +620,16 @@ export default function World() {
     });
     observer.observe(document.body);
     window.addEventListener("scroll", wake, { passive: true });
+    window.addEventListener("resume", wake);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("resize", onResize);
     window.addEventListener("inspect", onInspect);
     window.addEventListener("lights", onLights);
     window.addEventListener("goto", onGoto);
+    window.addEventListener("scrub", onScrub);
     window.addEventListener("keydown", onKey);
+    place?.addEventListener("focusin", onFocus);
     // Media events do not bubble, but they can be caught on the way down
     place?.addEventListener("load", wake, true);
     place?.addEventListener("loadeddata", wake, true);
@@ -546,14 +641,17 @@ export default function World() {
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("scroll", wake);
+      window.removeEventListener("resume", wake);
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("inspect", onInspect);
       window.removeEventListener("lights", onLights);
       window.removeEventListener("goto", onGoto);
+      window.removeEventListener("scrub", onScrub);
       window.clearTimeout(cut);
       window.removeEventListener("keydown", onKey);
+      place?.removeEventListener("focusin", onFocus);
       place?.removeEventListener("load", wake, true);
       place?.removeEventListener("loadeddata", wake, true);
       place?.removeAttribute("data-world");

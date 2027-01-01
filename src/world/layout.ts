@@ -42,6 +42,15 @@ export const LOT = { deep: 99, side: 9, back: 84 };
 export const ROWS = [-6, -11.6, -27, -32.6, -48, -53.6, -69, -74.6];
 export const STALL = { first: 9.5, wide: 3, many: 20 };
 export const CAR = { x: 9.5, z: -27 }; // the only one
+// The directory in the lobby: what goes on in this building. Half a width
+export const DIRECTORY = {
+  x: -3.45,
+  z: 40.5,
+  w: 1.4,
+  h: 4.5,
+  deep: 0.17,
+  edge: 0.04, // where the words stop short of the rounded edge
+};
 export const LAMPS = [-19.3, -40.3, -61.3].flatMap((z) =>
   [-60, -34, -7, 7, 34, 60].map((x) => [x, z] as const)
 );

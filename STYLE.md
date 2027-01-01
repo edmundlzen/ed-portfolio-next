@@ -26,8 +26,16 @@ up to it, fall in, and you are back at the start.
   white terminal, moulded in one piece and built to the shape of its picture (never bars
   around it), and a small white scene of what the project is about. The scenes in
   `scenes.ts` are in the same order as `projects.ts`.
-- **A lectern stands by each case**: one tapering form, a dark panel let into its face,
-  number, name, one line, what it is made of. The words come from the page.
+- **A lectern stands by each case**: one tapering form, with the name and one line cut
+  into its face. The words come from the page.
+- **Signs are ink on white card** (`src/world/sign.ts`): a pictogram, a name in
+  Marcellus, a line in Alegreya Sans. No panel, no rules, and much of it left empty.
+  After dark a lamp above and to one side rakes across each one; words never glow.
+  The skills are the directory in the lobby, written from the list in `home.tsx`.
+- **Pictograms** (`src/world/pictograms.ts`) are objects drawn as an assembly manual
+  draws them: one view for all, no vanishing point, one thickness of line, left faces
+  card and right faces solid ink. They are modelled in the file, never drawn by eye.
+  One for each skill and each project, in the order of the cases, and no people on the signs.
 - **Clicking a case walks you up to it.** Nothing pops up. Click, Escape or scroll to leave.
   Then the room goes dark, the light left on in the case takes over, the words turn pale,
   and a mouse leans you around it.
@@ -36,9 +44,20 @@ up to it, fall in, and you are back at the start.
   `scenes.ts`. A terminal is what a case gets when nothing better fits.
 - **Glow is a trace, not a bloom**, and nothing thinner than a pixel is drawn.
 - **Text is short and factual.** Facts come from the résumé, minus what Edmund has asked to leave out.
-- **A project with more to say gets its own page** (`/pandulink`): the same type and
-  colours, plain fog behind, no room. Rows of names joined by lines, never boxes. It
-  explains the design and leaves out anything that would help someone break it.
+- **A project with more to say gets its own page** (`src/pages/[slug].tsx`, written in
+  `src/data/studies.ts`), opened from a solid "How it works" button. It fades in over the
+  room (`Stage.tsx`), and Back finds the room exactly where it was.
+- **Show it, then say it.** Each page has something to try (`src/figures`) that really does
+  what the project does, and its diagrams are the drawings from the signs. Here people are
+  allowed: one plain figure, standing, reading or glad. Things move when someone asks.
+- **Explain, don't label**: a diagram is one picture that stays whole on screen, beside a few
+  full sentences that say who does what. Each step lights up its part and sends something
+  across it; no step stands still (`src/figures/Slides.tsx`). Steps play by themselves, and
+  picking one holds it. No unexplained terms, and avoid buttons.
+- **Write like Edmund**: short, plain, a bit casual. Name the thing and say what it does.
+  No slogans, no "X, not Y", no clever headings: "Updates", not a tagline. "Back" is enough. Every line is checked
+  against the code, and nothing helps someone break it.
+- **The résumé is `scripts/resume.html`.** Print it with `npm run resume`. One page.
 - **Adding a case** means a scene in `scenes.ts`, `CASES` in `layout.ts`, and as many
   more bays, columns and metres of room (22 a case), so the long stretch stays long.
 - **The cord turns the lights off.** The room is bright unless someone pulls the
@@ -68,7 +87,9 @@ up to it, fall in, and you are back at the start.
   is a cut, and then the last few steps (`goto` in `World.tsx`).
 - **Type:** `font-carved` (Marcellus) for headings, `font-body` (Alegreya
   Sans) for the rest.
-- **Words:** as few as possible.
+- **Words:** as few as possible. They never scroll: they hold still on the screen, come
+  up out of the distance as you arrive, and pass you by as you leave (`wordsAt` in
+  `path.ts`).
 
 `src/world/`, no 3D library:
 

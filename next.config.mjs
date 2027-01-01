@@ -20,14 +20,19 @@ const config = {
     locales: ["en"],
     defaultLocale: "en",
   },
-  // resume.edmundlzen.dev is an alias for /resume — the subdomain points at
-  // this same deployment, so route it by Host header.
+  // The résumé is a PDF. /resume used to be a page, and resume.edmundlzen.dev
+  // points at this same deployment, so route that one by Host header.
   async redirects() {
     return [
       {
         source: "/",
         has: [{ type: "host", value: "resume.edmundlzen.dev" }],
-        destination: "https://edmundlzen.dev/resume",
+        destination: "https://edmundlzen.dev/resume/Edmund_Resume_Simple.pdf",
+        permanent: false,
+      },
+      {
+        source: "/resume",
+        destination: "/resume/Edmund_Resume_Simple.pdf",
         permanent: false,
       },
     ];

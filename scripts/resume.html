@@ -1,0 +1,117 @@
+<!doctype html>
+<!-- The résumé. Print it with: npm run resume -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Edmund Lim Zee Enn, résumé</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Hind:wght@400;600;700&display=block"
+    />
+    <style>
+      @page { size: A4; margin: 0; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { width: 210mm; padding: 11.5mm 16mm 0; font: 400 9.4pt/1.36 Hind, sans-serif; color: #222; }
+      a { color: inherit; text-decoration: none; }
+      b, h1, h2, h3 { color: #111; }
+      b, h3 { font-weight: 600; }
+      h1 { font-size: 25pt; font-weight: 700; line-height: 1.15; }
+      .role { font-size: 11.4pt; color: #444; margin-top: 0.5mm; }
+      .contact { display: flex; gap: 2.4mm; font-size: 8.7pt; color: #666; margin-top: 1mm; padding-bottom: 2mm; border-bottom: 1.2pt solid #111; }
+      .contact i { color: #bbb; font-style: normal; }
+      h2 { font-size: 7.8pt; font-weight: 700; letter-spacing: 0.24em; text-transform: uppercase; margin: 2.7mm 0 1.5mm; padding-bottom: 0.9mm; border-bottom: 0.6pt solid #ccc; }
+      .head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 1.5mm; }
+      h3 { font-size: 10.4pt; line-height: 1.35; }
+      h3 span { font-size: 9.2pt; font-weight: 400; color: #666; }
+      .when { font-size: 8.7pt; color: #777; white-space: nowrap; }
+      li { list-style: none; padding-left: 3.2mm; position: relative; }
+      li::before { content: "–"; position: absolute; left: 0; }
+      dl { display: grid; grid-template-columns: 22mm 1fr; row-gap: 0.5mm; }
+      dt { font-weight: 600; color: #111; }
+    </style>
+  </head>
+  <body>
+    <h1>Edmund Lim Zee Enn</h1>
+    <p class="role">Backend &amp; Full-Stack Developer · Johor, Malaysia (GMT+8)</p>
+    <p class="contact">
+      <a href="mailto:edmundlzen@gmail.com">edmundlzen@gmail.com</a><i>|</i>
+      <span>+60 16-7921666</span><i>|</i>
+      <a href="https://github.com/edmundlzen">github.com/edmundlzen</a><i>|</i>
+      <a href="https://www.linkedin.com/in/edmundlzen">linkedin.com/in/edmundlzen</a><i>|</i>
+      <a href="https://edmundlzen.dev">edmundlzen.dev</a>
+    </p>
+
+    <h2>Profile</h2>
+    <p>
+      Shipping production software since 2020, usually as the <b>sole developer, from architecture to deployment</b>.
+      Founder of PanduLink, now on sale, and of a Telegram ticket service that grew to <b>7,000+ users</b>. Computer
+      Science student (CGPA 3.92), open to <b>remote part-time and contract work, and an internship over the semester break</b>.
+    </p>
+
+    <h2>Experience</h2>
+    <div class="head"><h3>PanduLink <span>· Founder and sole developer · <a href="https://pandulink.my">pandulink.my</a></span></h3><p class="when">Dec 2026 – Present</p></div>
+    <ul>
+      <li>Android apps (Kotlin) that bring <b>wireless CarPlay and Android Auto</b> to Malaysian cars that shipped with neither.</li>
+      <li><b>Offline licensing</b> with Ed25519 signatures, and device transfers proven by a hardware-backed key.</li>
+      <li><b>Signed, staged updates</b> from my own server, which never holds the key that signs a release.</li>
+      <li><b>WhatsApp support bot</b> in three languages that verifies customers and hands over to a person when it should.</li>
+      <li>TypeScript on Cloudflare Workers, Postgres and Stripe, with <b>about 1,000 tests</b> and nightly restore-tested backups.</li>
+    </ul>
+    <div class="head"><h3>Infutro Enterprise <span>· Contract Full-Stack Developer · Remote</span></h3><p class="when">Nov 2025 – May 2026</p></div>
+    <ul>
+      <li><b>Solo developer</b> on a Web3 analytics platform, frontend and backend, from design to deployment.</li>
+      <li>Built the pipeline that reads, decodes and stores on-chain data across <b>6 EVM and non-EVM chains</b>: Ethereum, BNB Chain, Polygon, Arbitrum, Solana and Hyperliquid, with DEX adapters for <b>Uniswap</b> and <b>PancakeSwap</b>.</li>
+    </ul>
+    <div class="head"><h3>AI Finance App <span>· Contract Full-Stack Developer</span></h3><p class="when">Jan – Jun 2024</p></div>
+    <ul>
+      <li>Sole developer of a PWA that uses <b>evolutionary algorithms</b> to generate personalised investment advice: React frontend, Node.js/Express backend and production deployment.</li>
+    </ul>
+    <div class="head"><h3>AsiaPacTalents <span>· Part-Time Developer</span></h3><p class="when">Mar – Jul 2023</p></div>
+    <ul>
+      <li>Built an internal <b>form builder</b> with Google Sheets integration and automated workflows, <b>still in daily use</b>.</li>
+    </ul>
+    <div class="head"><h3>Freelance Developer</h3><p class="when">Apr – Dec 2022</p></div>
+    <ul>
+      <li>Healthcare Android app (Kotlin) and a retail scan-and-checkout app (React Native, Expo).</li>
+    </ul>
+
+    <h2>Projects</h2>
+    <div class="head"><h3>Futures Trading Research <span>· machine learning and execution tooling</span></h3><p class="when">2026, ongoing</p></div>
+    <ul>
+      <li><b>400+ documented studies</b> in Python: LightGBM, walk-forward backtests, sealed holdouts, <b>220+ test files</b>.</li>
+      <li>Custom <b>C# NinjaTrader add-on</b> bridged to Python over WebSockets, with a FastAPI control console.</li>
+    </ul>
+    <div class="head"><h3>StratViz <span>· visual strategy builder</span></h3><p class="when">2026</p></div>
+    <ul>
+      <li>Snap-together blocks compile to a <b>backtest engine in a web worker</b>. Tests check that no indicator can see the future.</li>
+    </ul>
+    <div class="head"><h3>UTHM Ride <span>· campus ride-hailing Telegram Mini App</span></h3><p class="when">2026</p></div>
+    <ul>
+      <li>Real-time rider–driver bidding on <b>Next.js</b> and <b>Supabase Realtime</b>, with race-safe bid acceptance in Postgres.</li>
+    </ul>
+    <div class="head"><h3>Taro <span>· AI tarot bot on Telegram</span></h3><p class="when">2026</p></div>
+    <ul>
+      <li>Paid Node.js bot that took <b>real payments via Billplz</b> (FPX, Touch 'n Go, DuitNow).</li>
+    </ul>
+    <div class="head"><h3>Causeway VTL Ticket Notifier <span>· Founder</span></h3><p class="when">Jan – May 2022</p></div>
+    <ul>
+      <li>Python service posting new cross-border bus tickets to Telegram in real time. Grew to <b>7,000+ users</b> organically.</li>
+    </ul>
+
+    <h2>Skills</h2>
+    <dl>
+      <dt>Languages</dt><dd>TypeScript / JavaScript, Python, Kotlin, C#, Swift, SQL</dd>
+      <dt>Backend</dt><dd>Node.js, NestJS, Express, FastAPI, PostgreSQL, SQLite, MongoDB, Supabase</dd>
+      <dt>Frontend</dt><dd>React, Next.js, React Native, Tailwind CSS, WebGL</dd>
+      <dt>Infra &amp; Web3</dt><dd>Cloudflare Workers, Linux, GitHub Actions, Vercel, Sentry, Stripe, on-chain indexing (EVM &amp; Solana)</dd>
+      <dt>AI tooling</dt><dd>Claude Code, OpenAI Codex, OpenCode, GitHub Copilot, MCP servers</dd>
+      <dt>Spoken</dt><dd>English, Mandarin, Malay (all fluent)</dd>
+    </dl>
+
+    <h2>Education &amp; Awards</h2>
+    <dl>
+      <dt>2025 – 2028</dt><dd><b>B.Sc. Computer Science (Web Technology)</b>, Universiti Tun Hussein Onn Malaysia · CGPA 3.92 (current)</dd>
+      <dt>2022</dt><dd><b>Maxis HIP Storyfest Essay Competition</b>, 1st Place, National Level</dd>
+    </dl>
+  </body>
+</html>

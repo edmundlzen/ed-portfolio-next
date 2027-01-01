@@ -1,5 +1,6 @@
 import { type NextPage } from "next";
 import Head from "next/head";
+import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ProjectCard, ProjectIndex } from "~/components";
@@ -8,46 +9,40 @@ import { projects } from "~/data/projects";
 import { LAST_STOP, stopOfCase } from "~/world/path";
 import World from "~/world/World";
 
+// Top floor first. Everything here is in the résumé or in one of the cases
 const SKILLS = [
-  "TypeScript",
-  "Python",
-  "Kotlin",
-  "C#",
-  "React",
-  "React Native",
-  "Next.js",
-  "Node.js",
-];
+  ["Web", "TypeScript, React, Next.js"],
+  ["Mobile", "Kotlin, Swift, React Native"],
+  ["Backend", "Node.js, PostgreSQL, C#"],
+  ["Data", "Python, Polars, LightGBM"],
+] as const;
 
 const EMAIL = "edmundlzen@gmail.com";
 const GITHUB_URL = "https://github.com/edmundlzen";
+const LINKEDIN_URL = "https://www.linkedin.com/in/edmundlzen";
 
 // The fancy build (/resume/Edmund_Resume_old.pdf) still exists in public/ but is
 // intentionally not linked anywhere for now.
 const RESUME_URL = "/resume/Edmund_Resume_Simple.pdf";
 
+const QUIET = "py-2 hover:underline hover:underline-offset-4";
+
 function OutLink({ href, children }: { href: string; children: string }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="py-2 hover:underline hover:underline-offset-4"
-    >
+    <a href={href} target="_blank" rel="noreferrer" className={QUIET}>
       {children}
     </a>
   );
 }
 
 function Nav({ again }: { again?: boolean }) {
-  const link = "py-2 hover:underline hover:underline-offset-4";
-
   return (
     <nav
       ref={(nav) => {
         // The copy at the end of the page is only there to be seen
         if (nav && again) nav.inert = true;
       }}
+      data-words={again ? LAST_STOP : 0}
       className="absolute inset-x-0 top-0 z-10 flex justify-between px-6 py-5 text-lg text-graphite md:justify-end md:gap-10 md:px-10 md:py-7"
     >
       <a
@@ -57,7 +52,7 @@ function Nav({ again }: { again?: boolean }) {
           event.preventDefault();
           goTo(stopOfCase(0));
         }}
-        className={link}
+        className={QUIET}
       >
         Projects
       </a>
@@ -69,7 +64,7 @@ function Nav({ again }: { again?: boolean }) {
           event.preventDefault();
           goTo(LAST_STOP - 1);
         }}
-        className={link}
+        className={QUIET}
       >
         Contact
       </a>
@@ -106,31 +101,45 @@ function Hero({ again }: { again?: boolean }) {
       id={again ? undefined : "top"}
       data-stop={again ? LAST_STOP : 0}
       aria-hidden={again}
-      className="relative flex h-screen flex-col justify-end gap-x-10 gap-y-2 px-6 pb-8 [height:100svh] md:flex-row md:items-end md:justify-between md:px-10 md:pb-10"
+      className="relative h-screen [height:100svh]"
     >
       {again && <Nav again />}
-      <h1 className="font-carved text-5xl leading-none text-graphite md:text-7xl">
-        Edmund Lim
-      </h1>
-      <p className="text-xl text-graphite">
-        Full-stack developer. 5+ years in production.
-      </p>
+      <div
+        data-words={again ? LAST_STOP : 0}
+        className="absolute inset-x-0 top-0 flex h-screen flex-col justify-end gap-x-10 gap-y-2 px-6 pb-8 [height:100svh] md:flex-row md:items-end md:justify-between md:px-10 md:pb-10"
+      >
+        <h1 className="font-carved text-5xl leading-none text-graphite md:text-7xl">
+          Edmund Lim
+        </h1>
+        <p className="max-w-md text-xl leading-snug text-graphite [text-wrap:balance] md:text-right">
+          Full-stack developer from Johor, Malaysia. Building stuff since 2020,
+          usually as the only dev. Currently studying computer science.
+        </p>
+      </div>
     </section>
   );
 }
 
 function Skills() {
   return (
-    <section
-      data-stop="1"
-      className="relative flex min-h-screen flex-col justify-center px-6 py-24 md:px-10"
-    >
+    <section data-stop="2" className="relative h-screen">
       <h2 className="sr-only">Skills</h2>
-      <ul className="over-view relative font-carved text-3xl leading-snug text-graphite md:text-5xl md:leading-snug">
-        {SKILLS.map((skill) => (
-          <li key={skill}>{skill}</li>
-        ))}
-      </ul>
+      <div
+        data-words="2"
+        className="absolute inset-x-0 top-0 flex h-screen flex-col justify-center px-6 [height:100svh] md:px-10"
+      >
+        {/* Written on the directory in the lobby, when there is a lobby */}
+        <dl className="directory space-y-5">
+          {SKILLS.map(([name, made]) => (
+            <div key={name}>
+              <dt className="font-carved text-4xl leading-tight text-graphite md:text-5xl">
+                {name}
+              </dt>
+              <dd className="text-xl text-graphite">{made}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </section>
   );
 }
@@ -139,8 +148,6 @@ function Projects() {
   return (
     <section>
       <h2 className="sr-only">Projects</h2>
-      {/* Nothing to read here: the walk in */}
-      <div data-stop="2" className="h-screen" />
       <div id="projects">
         {projects.map((project, i) => (
           <ProjectCard key={project.slug} project={project} index={i} />
@@ -166,20 +173,32 @@ function Contact() {
     <section
       id="contact"
       data-stop={LAST_STOP - 1}
-      className="mt-[110vh] flex h-screen flex-col justify-end px-6 pb-8 [height:100svh] md:px-10 md:pb-10"
+      className="relative mt-[110vh] h-screen [height:100svh]"
     >
       <h2 className="sr-only">Contact</h2>
-      <a
-        href={`mailto:${EMAIL}`}
-        className="self-start py-2 font-carved text-3xl leading-none text-graphite hover:underline hover:decoration-1 hover:underline-offset-8 md:text-5xl"
+      <div
+        data-words={LAST_STOP - 1}
+        className="absolute inset-x-0 top-0 flex h-screen flex-col justify-end px-6 pb-8 [height:100svh] md:px-10 md:pb-10"
       >
-        {EMAIL}
-      </a>
-      <p className="mt-1 text-xl text-graphite">Open to work, remote-first.</p>
-      <p className="mt-1 flex gap-x-6 text-xl text-graphite">
-        <OutLink href={RESUME_URL}>Résumé</OutLink>
-        <OutLink href={GITHUB_URL}>GitHub</OutLink>
-      </p>
+        <a
+          href={`mailto:${EMAIL}`}
+          className="self-start py-2 font-carved text-3xl leading-none text-graphite hover:underline hover:decoration-1 hover:underline-offset-8 md:text-5xl"
+        >
+          {EMAIL}
+        </a>
+        <p className="mt-1 max-w-xl text-xl leading-snug text-graphite">
+          Open to part-time and contract work, and an internship over the
+          semester break. Johor (GMT+8), or remote.
+        </p>
+        <p className="mt-1 flex flex-wrap gap-x-6 text-xl text-graphite">
+          <OutLink href={RESUME_URL}>Résumé</OutLink>
+          <OutLink href={GITHUB_URL}>GitHub</OutLink>
+          <OutLink href={LINKEDIN_URL}>LinkedIn</OutLink>
+          <Link href="/this-site" scroll={false} className={QUIET}>
+            How this was made
+          </Link>
+        </p>
+      </div>
     </section>
   );
 }
@@ -202,7 +221,7 @@ const Home: NextPage = () => {
         <title>Edmund Lim</title>
         <meta
           name="description"
-          content="Edmund Lim, full-stack developer from Johor, Malaysia. 5+ years in production across web, mobile and backend."
+          content="Edmund Lim, full-stack developer in Johor, Malaysia. Shipping web, mobile and backend since 2020, usually as the only developer."
         />
         <meta name="theme-color" content="#F6F8F9" />
       </Head>
@@ -212,6 +231,8 @@ const Home: NextPage = () => {
         <LightCord />
         <ProjectIndex />
         <Hero />
+        {/* Nothing to read here: the car park, and the walk in */}
+        <div data-stop="1" className="h-screen" />
         <Skills />
         <Projects />
         <Contact />

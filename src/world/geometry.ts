@@ -1,4 +1,5 @@
 import {
+  DIRECTORY,
   DISPLAYS,
   BAY,
   BUILDING,
@@ -454,20 +455,33 @@ export function lectern() {
     );
   }
   mesh.box([-foot + 0.03, 0, 0], [foot - 0.03, gap, 0.07]);
-  // A thin raised edge around the panel
-  const rim = new Mesh();
-  const [a, b, e] = [SIGN.w, SIGN.h, 0.007];
-  rim
-    .box([-a - e, b, -0.006], [a + e, b + e, 0.001])
-    .box([-a - e, -b - e, -0.006], [a + e, -b, 0.001])
-    .box([-a - e, -b, -0.006], [-a, b, 0.001])
-    .box([a, -b, -0.006], [a + e, b, 0.001]);
-  mesh.data = mesh.data.concat(onFace(rim).data);
   return mesh;
 }
 
 export const signPlaces = () =>
   EACH.flatMap((i) => [LECTERN.x * signSide(i), 0, caseZ(i) + LECTERN.z]);
+
+// The one in the lobby, which stands up straight
+export const slab = () => {
+  const { x, z, w, h, deep } = DIRECTORY;
+  return new Mesh()
+    .box(
+      [x - w + 0.16, 0, z - deep + 0.1],
+      [x + w - 0.16, 0.14, z + deep - 0.1]
+    )
+    .box([x - w, 0.12, z - deep], [x + w, h, z + deep], 0.018);
+};
+export const directory = () => {
+  const { x, z, w, h, deep, edge } = DIRECTORY;
+  const [y0, y1, front] = [0.12 + edge, h - edge, z - deep - 0.004];
+  return new Mesh().quad(
+    [x - w + edge, y0, front],
+    [x + w - edge, y0, front],
+    [x + w - edge, y1, front],
+    [x - w + edge, y1, front],
+    [0, 0, -1]
+  );
+};
 
 // The panel, with the words on it
 export const words = () =>
