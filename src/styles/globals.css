@@ -149,8 +149,8 @@ html:has(.place) {
   pointer-events: none;
 }
 
-/* Without the room there is nothing to switch off */
-.place:not([data-world]) .cord {
+/* Without the room there is nothing to switch off, and nowhere to walk */
+.place:not([data-world]) :is(.cord, .footprints) {
   visibility: hidden;
 }
 
@@ -311,6 +311,74 @@ html:has(.place) {
 .place[data-cut] > section {
   opacity: 0;
   transition: opacity 300ms ease-in-out;
+}
+
+/* Off the path: the words are about somewhere else, and a finger looks around */
+.place[data-loose] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.place[data-loose]:active {
+  cursor: grabbing;
+}
+
+/* Where a tap on the floor is taking you */
+.ring-mark {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border: 2px solid #1b2126;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms;
+}
+
+.ring-mark[data-on] {
+  opacity: 0.9;
+}
+
+.place[data-dusk] .ring-mark {
+  border-color: #f6f8f9;
+}
+
+/* The middle of the picture, when the mouse is the head */
+.sight {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border: 2px solid #1b2126;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(246 248 249 / 0.7);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms;
+}
+
+.sight[data-on] {
+  opacity: 0.8;
+}
+
+.place .index {
+  transition: --lens 300ms ease-out, opacity 400ms ease-out;
+}
+
+.place[data-loose] .index {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 400ms ease-out, visibility 0s 400ms;
+}
+
+.place[data-loose] > section {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 400ms ease-out, visibility 0s 400ms;
 }
 
 .place[data-dusk]::before {

@@ -4,6 +4,8 @@
 //
 //   npm run bake            about fifteen minutes
 //   npm run bake -- office  only the building, about six
+//   npm run bake -- cases   only what is in the cases
+//   npm run bake -- pack    only writes what is there again
 //   npm run bake -- draft   quicker, blotchier
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -24,12 +26,12 @@ import {
   SCREEN,
 } from "../src/world/layout";
 import { lamps, office } from "../src/world/office";
-import { places } from "../src/world/scenes";
+import { LIGHTS, places, type Lamp } from "../src/world/scenes";
 
 const draft = process.argv.includes("draft");
 const quality = draft
-  ? { sky: 48, sun: 12, lamp: 12, bounces: 1 }
-  : { sky: 160, sun: 40, lamp: 32, bounces: 2 };
+  ? { sky: 64, sun: 12, lamp: 24, glow: 32, bounces: 1 }
+  : { sky: 384, sun: 48, lamp: 96, glow: 128, bounces: 2 };
 
 // Half the width of the computer behind each that has one
 const WIDE: Record<number, number> = { 2: 0.69, 7: 0.82 };
@@ -53,7 +55,8 @@ const jobs = places.map((place, i) => {
     data: Float32Array.from(place.data),
     index: Uint32Array.from(place.index),
     behind,
-    lamps: [{ at: place.light, power: 1 }],
+    lamps: [{ at: place.light, power: 1, size: 0.02 } as Lamp, ...place.lamps],
+    raised: place.raised,
     quality,
     flat: false,
     lit: LIT as { x: number; z0: number; z1: number; w: number; h: number },
@@ -68,7 +71,13 @@ const building: (typeof jobs)[number] = {
   index: Uint32Array.from(office.index),
   behind: new Float32Array(0),
   lamps,
-  quality: { ...quality, sky: draft ? 48 : 128, lamp: draft ? 2 : 6 },
+  raised: [],
+  quality: {
+    ...quality,
+    sky: draft ? 48 : 128,
+    sun: draft ? 12 : 40,
+    lamp: draft ? 2 : 6,
+  },
   flat: true,
   lit: {
     ...LIT,
@@ -111,6 +120,26 @@ async function bake(job: (typeof jobs)[number]) {
   return first as Baked;
 }
 
+// The corners have to be exact, but by day every other shade of them is enough, and
+// smaller. In the dark every one counts. The tops are a picture like any other.
+async function save(
+  name: string,
+  raw: Buffer,
+  width: number,
+  height: number,
+  channels: 1 | 3
+) {
+  if (channels === 3)
+    for (let i = 0; i < raw.length; i += 3) raw[i] = (raw[i] ?? 0) & 254;
+  await sharp(raw, { raw: { width, height, channels } })
+    .webp(
+      channels === 3
+        ? { lossless: true, effort: 6 }
+        : { quality: 95, effort: 6 }
+    )
+    .toFile(`public/world/${name}.webp`);
+}
+
 mkdirSync("public/world", { recursive: true });
 async function write(
   names: [string, string],
@@ -137,25 +166,30 @@ async function write(
       tops[at + lit.w] = b.top[k * 2 + 1] ?? 0;
     }
   });
-  await sharp(corners, { raw: { width: across, height: down, channels: 3 } })
-    .webp({ lossless: true, effort: 6 })
-    .toFile(`public/world/${names[0]}.webp`);
-  await sharp(tops, {
-    raw: { width: lit.w * 2, height: lit.h * baked.length, channels: 1 },
-  })
-    .webp({ quality: 94, effort: 6 })
-    .toFile(`public/world/${names[1]}.webp`);
+  await save(names[0], corners, across, down, 3);
+  await save(names[1], tops, lit.w * 2, lit.h * baked.length, 1);
   for (const name of names)
     console.log(name, statSync(`public/world/${name}.webp`).size >> 10, "KB");
   console.log(total, "corners");
 }
 
-if (!process.argv.includes("office")) {
+const pack = process.argv.includes("pack");
+if (pack)
+  for (const name of ["corners", "tops", "office", "lot"]) {
+    const exact = name === "corners" || name === "office";
+    const read = sharp(readFileSync(`public/world/${name}.webp`)).removeAlpha();
+    const { data, info } = await (exact ? read : read.extractChannel(0))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    await save(name, data, info.width, info.height, exact ? 3 : 1);
+  }
+if (!pack && !process.argv.includes("office")) {
   const baked: Baked[] = [];
   for (const job of jobs) baked.push(await bake(job));
   await write(["corners", "tops"], LIT, baked);
 }
-await write(["office", "lot"], LOT_LIT, [await bake(building)]);
+if (!pack && !process.argv.includes("cases"))
+  await write(["office", "lot"], LOT_LIT, [await bake(building)]);
 
 const version = createHash("sha1");
 for (const name of ["corners", "tops", "office", "lot"])
@@ -164,6 +198,8 @@ writeFileSync(
   "src/world/light.ts",
   `// Written by scripts/bake-light.ts\nexport const LIGHT_VERSION = "${version
     .digest("hex")
-    .slice(0, 8)}";\n`
+    .slice(0, 8)}";
+// Where the light in each case is, from the middle of its board
+export const LIGHTS = ${JSON.stringify(LIGHTS)};\n`
 );
 console.log(Math.round((Date.now() - started) / 1000), "s");

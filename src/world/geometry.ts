@@ -19,13 +19,12 @@ import {
   ROOM,
   SCREEN,
   SIGN,
+  THRESHOLD,
   VITRINE,
   caseZ,
   signSide,
 } from "./layout";
 import { Mesh, type V3 } from "./mesh";
-
-export { scenes } from "./scenes";
 
 export function plinths() {
   const mesh = new Mesh();
@@ -70,7 +69,7 @@ export function shell() {
 // Where the room is seen from outside: nothing but a hole in the front
 export const doorway = () => {
   const { half, h } = DOORWAY;
-  const z = BUILDING.front + 0.05;
+  const z = THRESHOLD;
   return new Mesh().quad(
     [-half - 0.08, 0, z],
     [half + 0.08, 0, z],
@@ -79,6 +78,19 @@ export const doorway = () => {
     [0, 0, -1]
   );
 };
+
+// The wall the door is in, for somebody in the room who turns round
+export function front() {
+  const { w, h, near, wall } = ROOM;
+  const half = DOORWAY.half + 0.08;
+  const [z0, z1] = [THRESHOLD - 0.6, near + 0.05];
+  const top = h + 0.5;
+  return new Mesh()
+    .box([-w, FLOOR, z0], [-half, top, z1])
+    .box([half, FLOOR, z0], [w, top, z1])
+    .box([-half, DOORWAY.h + 0.03, z0], [half, top, z1])
+    .box([-half, FLOOR - wall, z0], [half, FLOOR, near]);
+}
 
 // One of the two doors, from its hinge at 0 to where they meet. It is a sheet of
 // glass: all the metal there is holds it top and bottom, or is to hold on to.
@@ -286,7 +298,10 @@ export function terminal() {
   });
   const mesh = new Mesh();
   const last = loops.length - 1;
+  const faces: { at: [V3, V3, V3, V3]; n: V3 }[][] = [];
   for (let i = 0; i < last; i++) {
+    const row: (typeof faces)[number] = [];
+    faces.push(row);
     const [near, next] = [loops[i] as V3[], loops[i + 1] as V3[]];
     near.forEach((a, k) => {
       const b = near[(k + 1) % near.length] as V3;
@@ -305,9 +320,32 @@ export function terminal() {
       // The lip and the face look at you, everything after them looks outward
       const out = i < 5 ? -n[2] : n[0] * a[0] + n[1] * (a[1] - y);
       const s = (out < 0 ? -1 : 1) / long;
-      mesh.quad(a, b, c, d, [n[0] * s, n[1] * s, n[2] * s]);
+      row.push({ at: [a, b, c, d], n: [n[0] * s, n[1] * s, n[2] * s] });
     });
   }
+  // Round where it bends gently, and an edge where it does not
+  faces.forEach((row, i) =>
+    row.forEach(({ at, n }, k) => {
+      const many = row.length;
+      const corner = (di: number, dk: number) => {
+        const sum: V3 = [0, 0, 0];
+        for (const y of [i, i + di])
+          for (const x of [k, (k + dk + many) % many]) {
+            const m = faces[y]?.[x]?.n;
+            if (!m || m[0] * n[0] + m[1] * n[1] + m[2] * n[2] < 0.72) continue;
+            for (const a of [0, 1, 2] as const) sum[a] += m[a];
+          }
+        const long = Math.hypot(...sum) || 1;
+        return sum.map((v) => v / long) as V3;
+      };
+      mesh.quad(...at, [
+        corner(-1, -1),
+        corner(-1, 1),
+        corner(1, 1),
+        corner(1, -1),
+      ]);
+    })
+  );
   const end = loops[last] as V3[];
   for (let k = 0; k < end.length / 2 - 1; k++) {
     const at = (n: number) => end[n] as V3;

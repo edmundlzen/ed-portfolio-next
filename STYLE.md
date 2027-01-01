@@ -42,6 +42,10 @@ up to it, fall in, and you are back at the start.
 - **Not everything is a computer.** Pictures are on something that belongs in the scene: a
   billboard, a music stand, a clipboard. They are in `DISPLAYS` (`layout.ts`) and built in
   `scenes.ts`. A terminal is what a case gets when nothing better fits.
+- **White is never blank.** Close up, everything is made of something: poured concrete
+  with its joints, tie holes and pits, a worn polished floor, paper with a tooth, drifted
+  snow, glass that holds a faint reflection. It is worked out in `shader.ts`, fades before
+  it gets finer than a pixel, and is never strong enough to notice from across the room.
 - **Glow is a trace, not a bloom**, and nothing thinner than a pixel is drawn.
 - **Text is short and factual.** Facts come from the résumé, minus what Edmund has asked to leave out.
 - **A project with more to say gets its own page** (`src/pages/[slug].tsx`, written in
@@ -62,20 +66,21 @@ up to it, fall in, and you are back at the start.
   more bays, columns and metres of room (22 a case), so the long stretch stays long.
 - **The cord turns the lights off.** The room is bright unless someone pulls the
   thin cord at the top of the page, and bright again on the next visit. In the
-  dark the room is black, its tall openings too. Each stand is plain and cool in a clean
-  rectangle of light, never tinted; the only warm light is the one under the glass. Outdoors the night is blue, and what was left on is amber: lamps, a
+  dark the room is black, its tall openings too. Each stand is plain and cool in a
+  rectangle of light that softens at its edge, never tinted; the only warm light is the one under the glass. Outdoors the night is blue, and what was left on is amber: lamps, a
   few offices, one car, the lobby.
 - **The building is a card model.** Everything in it is a modelled piece (`office.ts`):
-  floors, fins, rooms, chairs, the car, the water tower. Nothing is painted on. It is severe
+  floors, fins, rooms, chairs, the car. Nothing is painted on. It is severe
   and symmetrical, and a little wrong: one huge room with four desks in it, one line of footprints from the one car to the door. The room inside is longer than
   the building; it is only ever seen through the doorway, so nobody can tell.
 - **Every scene tells a small story.** Someone was just here, and one light is still
   on. No people, and no two scenes built from the same idea.
 - **They look made by hand.** Simple shapes in white card on a board, with a little grey,
   every edge slightly round, and openings you can see into. Their light is followed
-  ray by ray beforehand: run `npm run bake` after any change to `scenes.ts`, or
-  `npm run bake -- office` after one to `office.ts`.
-- **No idle animation.** Drawing stops when the visitor does. The exceptions are project
+  ray by ray beforehand: run `npm run bake` after any change to `scenes.ts`, with
+  `-- cases` after it for those alone, or `-- office` after one to `office.ts`.
+- **No idle animation.** Drawing stops when the visitor does, after a few more looks at the
+  same view are laid over each other to smooth every edge (`polish` in `renderer.ts`). The exceptions are project
   videos and pictures, which take turns every 5 seconds until the visitor picks one.
   Neither moves by itself with reduced motion on.
 - **The walk never jerks.** Speed carries through each stop, set by `PACES` in `path.ts`.
@@ -83,6 +88,17 @@ up to it, fall in, and you are back at the start.
   walk carries on to the next (`restFrom` in `path.ts`). The long empty stretch is the
   one place to stop anywhere.
 - **The whole glass case is the button** that brings you closer.
+- **You can leave the path.** Indoors, "Walk around" and a pair of footprints stand in the
+  bottom corner, and W, A, S and D work too. On a computer it is a first-person game: the
+  mouse is the head, Shift runs, Space jumps, Z (or the right button) zooms, and clicking
+  is kept for things to come. On a phone a
+  finger pulls the room around, and a tap walks there, or up to a case. They can go out of the door as well: across the car
+  park, round the building, and up to the glass it all stands under, where the hall
+  it is a model in comes out of the fog. On foot the lens is
+  wider and really tilts, and the marks at the edge are put away. Escape or Back returns.
+  It is the only part with sound, which M turns off and the browser remembers. The sound
+  is quiet and clean: a clear heel and toe that the hall carries, a soft crunch in the
+  snow, and one chord so low and still that it is only noticed when it stops.
 - **The marks at the right edge** are the walk in short, and open into names. A long way
   is a cut, and then the last few steps (`goto` in `World.tsx`).
 - **Type:** `font-carved` (Marcellus) for headings, `font-body` (Alegreya
@@ -99,14 +115,28 @@ up to it, fall in, and you are back at the start.
 | `geometry.ts` | The meshes. |
 | `scenes.ts` | The small story in each case, and where its light is. |
 | `office.ts` | The building, its rooms and the car park. |
-| `sedan.ts` | The one car outside. |
-| `light.ts` | Which bake of the light is in `public/world`. Written by `npm run bake`. |
+| `sedan.ts` | The one car there is. Outside its windows are dark; in the cases it is hollow, and a door of it opens. |
+| `light.ts` | Which bake of the light is in `public/world`, and where the lights are. Written by `npm run bake`. |
+| `models.ts` | Gets the models ready in a worker, largest pieces first. |
+| `lod.ts` | How many of those pieces are worth drawing from how far. |
 | `shader.ts` | Light, fog, and the soft dreamlike finish. |
 | `path.ts` | Where the camera stands at each `data-stop`, wide and tall. |
 | `renderer.ts` | Draws the room, the model in it, and the room around it. |
-| `World.tsx` | Scroll to camera, and the loop. Free walk would replace `poseAt()`. |
+| `roam.ts` | Walking about freely, and what there is to bump into. |
+| `sound.ts` | The steps, the hall they ring in, and its air. |
+| `noise.ts` | What those are made of. Worked out in a worker, not recorded. |
+| `World.tsx` | Scroll to camera, and the loop. |
 
-Without WebGL2 the page falls back to a plain fog background.
+**Fast on anything.** Each material has its own small program, cut from the one source in
+`shader.ts` (`only`), so nothing pays for what it isn't. The renderer times itself and
+gives up sharpness before smoothness.
+
+**The 2D version** (`src/pages/2d.tsx`) is the same walk as a plain page: still pictures of
+the same stands, the same words (`src/data/about.ts`, `projects.ts`), and no 3D code. Anyone
+can switch, and the browser remembers. Visitors are sent there by themselves only if WebGL2
+is missing, the device is very weak, or the room stays slow after all its savings, and
+picking 3D always wins (`src/components/view.ts`). Its pictures are in `public/flat`: run
+`npm run stills` after any change to how a case looks.
 
 ---
 

@@ -1,5 +1,14 @@
-import { BOARD, CASES, DISPLAYS, PLINTH, caseZ, type Screen } from "./layout";
+import {
+  BOARD,
+  CASES,
+  DISPLAYS,
+  PLINTH,
+  STUFF,
+  caseZ,
+  type Screen,
+} from "./layout";
 import { type V3 } from "./mesh";
+import { sedan } from "./sedan";
 
 // In front of each terminal, a small white model of a place that someone has
 // only just left. One thing in it is still lit.
@@ -10,13 +19,19 @@ import { type V3 } from "./mesh";
 // The light on these is worked out beforehand, for every corner of every
 // surface: run `npm run bake` after changing anything here.
 
-// The length of a normal says what a thing is made of
-export const STUFF = { ink: 0.3, plaster: 1, glow: 3, ground: 6 } as const;
-
 // No surface goes further than this without a corner to keep its light in
 const GRAIN = 0.016;
 
 type Point = [number, number];
+
+// A light of its own, in the dark. With a direction it is a beam, so wide.
+export interface Lamp {
+  at: V3;
+  power: number;
+  size?: number;
+  toward?: V3;
+  spread?: number;
+}
 
 export class Place {
   // x, y, z, and a normal, for each corner; and three corners for each triangle
@@ -24,6 +39,8 @@ export class Place {
   index: number[] = [];
   private stuff: number = STUFF.plaster;
   grain = GRAIN;
+  lamps: Lamp[] = [];
+  raised: { from: V3; to: V3 }[] = []; // ground that is higher up
 
   constructor(readonly light: V3, board = true) {
     if (!board) return;
@@ -53,7 +70,10 @@ export class Place {
   glow = (make: () => void) => this.as(STUFF.glow, make);
 
   // Ground whose light is kept in a picture instead
-  flat([x0, y, z0]: V3, [x1, , z1]: V3) {
+  flat(from: V3, to: V3) {
+    const [x0, y, z0] = from;
+    const [x1, , z1] = to;
+    this.raised.push({ from, to });
     return this.as(STUFF.ground, () => {
       const { grain } = this;
       this.grain = 9;
@@ -76,9 +96,11 @@ export class Place {
   patch(
     nu: number,
     nv: number,
-    f: (u: number, v: number) => V3,
+    f: (u: number, v: number, u0?: number, v0?: number) => V3,
     inside: V3,
-    skip?: (i: number, j: number) => boolean
+    skip?: (i: number, j: number) => boolean,
+    lining = false, // it faces `inside` instead
+    smooth = f // the surface it is cut out of, near u and v
   ) {
     const from = this.data.length / 6;
     const e = 1e-3;
@@ -86,12 +108,18 @@ export class Place {
       for (let i = 0; i <= nu; i++) {
         const [u, v] = [i / nu, j / nv];
         const at = f(u, v);
-        const du = minus(f(Math.min(u + e, 1), v), f(Math.max(u - e, 0), v));
-        const dv = minus(f(u, Math.min(v + e, 1)), f(u, Math.max(v - e, 0)));
+        const du = minus(
+          smooth(Math.min(u + e, 1), v, u, v),
+          smooth(Math.max(u - e, 0), v, u, v)
+        );
+        const dv = minus(
+          smooth(u, Math.min(v + e, 1), u, v),
+          smooth(u, Math.max(v - e, 0), u, v)
+        );
         const c = cross(du, dv);
         // Where a surface closes to a point it has no direction of its own
         let n = unit(Math.hypot(...c) > 1e-12 ? c : minus(at, inside));
-        if (dot(n, minus(at, inside)) < 0) n = times(n, -1);
+        if (dot(n, minus(at, inside)) < 0 !== lining) n = times(n, -1);
         this.data.push(...at, ...times(n, this.stuff));
       }
     }
@@ -203,12 +231,20 @@ export class Place {
           if (axis) continue;
           for (const w of [-1, 1]) {
             const o = at(axis, [0, 0, w]);
-            const [x, y, z] = [
-              on(h * s, u * t, v * w),
-              on((h - r) * s, (u + r) * t, v * w),
-              on((h - r) * s, u * t, (v + r) * w),
-            ];
-            this.quad(x, y, z, x, [n, m, o, n]);
+            const c = on((h - r) * s, u * t, v * w);
+            const out = (...to: V3[]): [V3, V3] => {
+              const d = unit(to.reduce(plus));
+              return [plus(c, times(d, r)), d];
+            };
+            const [x, y, z] = [out(n), out(m), out(o)];
+            const [a, b, d] = [out(n, m), out(m, o), out(o, n)];
+            for (const [i, j, k] of [
+              [x, a, d],
+              [y, b, a],
+              [z, d, b],
+              [a, b, d],
+            ] as const)
+              this.quad(i[0], j[0], k[0], i[0], [i[1], j[1], k[1], i[1]]);
           }
         }
       }
@@ -294,6 +330,27 @@ export class Place {
     );
   }
 
+  // Between a box and a ball: the softer, the nearer to a ball
+  pad(at: V3, half: V3, soft = 0.45) {
+    const pull = (n: number) => Math.sign(n) * Math.abs(n) ** soft;
+    const large = Math.sqrt(Math.max(...half) / this.grain);
+    const round = Math.min(Math.max(Math.round(13 * large), 12), 28);
+    return this.patch(
+      round,
+      Math.round(round * 0.58),
+      (u, v) => {
+        const [a, b] = [u * Math.PI * 2, v * Math.PI];
+        const near = v % 1 ? pull(Math.sin(b)) : 0;
+        return plus(at, [
+          half[0] * pull(Math.cos(a)) * near,
+          half[1] * pull(Math.cos(b)),
+          half[2] * pull(Math.sin(a)) * near,
+        ]);
+      },
+      at
+    );
+  }
+
   // A shape seen from above, given a thickness
   slab(points: Point[], y0: number, y1: number) {
     const hub: Point = [
@@ -338,8 +395,9 @@ export class Place {
   // Everything made inside is moved to here, then turned: yaw, then a tip
   // backward or forward, then a lean to one side
   at(to: V3, yaw: number, make: () => void, tip = 0, lean = 0, size = 1) {
-    const { data } = this;
+    const { data, lamps } = this;
     const from = data.length;
+    const lit = lamps.length;
     const grain = this.grain;
     this.grain = grain / size;
     make();
@@ -369,6 +427,10 @@ export class Place {
         data[i + k] = p[k] as number;
         data[i + 3 + k] = n[k] as number;
       }
+    }
+    for (const lamp of lamps.slice(lit)) {
+      lamp.at = plus(turn(...times(lamp.at, size)), to);
+      if (lamp.toward) lamp.toward = turn(...lamp.toward);
     }
     return this;
   }
@@ -422,18 +484,159 @@ function floorLamp(p: Place, x: number, z: number, tall = 0.23) {
   p.tube([x, 0, z], [x, tall - 0.03, z], 0.0028, 0.0028, 6);
   p.glow(() => p.tube([x, tall - 0.045, z], [x, tall, z], 0.03, 0.018, 14));
 }
-function streetLamp(
-  p: Place,
-  x: number,
-  z: number,
-  tall: number,
-  over: number
-) {
-  p.tube([x, 0, z], [x, tall, z], 0.005, 0.0035, 8);
-  p.box(
-    [x - 0.003, tall - 0.003, Math.min(z, z + over)],
-    [x + 0.003, tall + 0.003, Math.max(z, z + over)]
-  );
+// A round one, in leaf, in its square of earth. `high` to the top of it
+function tree(p: Place, at: V3, high: number, seed: number) {
+  p.at(at, seed, () => {
+    p.ink(() => p.box([-0.03, 0, -0.03], [0.03, 0.0012, 0.03], 0));
+    const fork = high * 0.42;
+    p.tube([0, 0, 0], [0.003, fork, 0.002], 0.0085, 0.0055, 12);
+    const wide = high * 0.27;
+    const MANY = 28;
+    for (let k = 0; k < MANY; k++) {
+      // Spread evenly over a dome, flat underneath
+      const y = 1 - (1.45 * (k + 0.5)) / MANY;
+      const t = k * 2.39996 + seed;
+      const out = Math.sqrt(1 - y * y) * (0.78 + 0.16 * chance(k * 3 + seed));
+      const r = wide * (0.3 + 0.13 * chance(k + seed));
+      const to: V3 = [
+        Math.cos(t) * out * wide,
+        high * 0.68 + y * wide * 0.72,
+        Math.sin(t) * out * wide * 0.85,
+      ];
+      if (k % 6 === 5)
+        p.tube([0.003, fork - 0.01, 0.002], to, 0.004, 0.0015, 8);
+      p.pad(to, [r, r * 0.86, r], 1);
+    }
+    // What is behind the leaves
+    p.ball([0, high * 0.7, 0], [wide * 0.72, wide * 0.55, wide * 0.62]);
+  });
+}
+// Somewhere to wait, seen from the road: 0.56 wide, with its back at z
+function shelter(p: Place, at: V3) {
+  const [W, H, D] = [0.28, 0.27, 0.138];
+  p.at(at, 0, () => {
+    for (const x of [-W + 0.008, -0.088, 0.088, W - 0.008])
+      p.box([x - 0.0035, 0, -0.0035], [x + 0.0035, H, 0.0035], 0.001);
+    for (const x of [-W + 0.008, W - 0.008])
+      p.box([x - 0.0035, 0, -D + 0.01], [x + 0.0035, H, -D + 0.017], 0.001);
+    // Frosted panes, held a little off the ground and off the posts
+    for (const x of [-0.18, 0, 0.18])
+      p.box(
+        [x - 0.082, 0.026, -0.0012],
+        [x + 0.082, H - 0.024, 0.0012],
+        0.0006
+      );
+    for (const y of [0.022, H - 0.022])
+      p.box([-W + 0.008, y - 0.0025, -0.0025], [W - 0.008, y + 0.0025, 0.0025]);
+    // The roof, tipped back so the rain runs off behind
+    p.at(
+      [0, H + 0.006, -D / 2 + 0.006],
+      0,
+      () => {
+        p.box(
+          [-W - 0.014, 0, -D / 2 - 0.02],
+          [W + 0.014, 0.008, D / 2 + 0.006],
+          0.003
+        );
+        p.box(
+          [-W - 0.014, -0.008, -D / 2 - 0.02],
+          [W + 0.014, 0.002, -D / 2 - 0.014],
+          0.0015
+        );
+      },
+      0.05
+    );
+    for (const x of [-W + 0.008, W - 0.008])
+      p.box(
+        [x - 0.003, H - 0.006, -D + 0.01],
+        [x + 0.003, H + 0.004, 0],
+        0.001
+      );
+    p.glow(() =>
+      p.box(
+        [-0.19, H - 0.006, -D / 2 - 0.006],
+        [0.19, H - 0.002, -D / 2 + 0.006],
+        0
+      )
+    );
+    p.box(
+      [-0.195, H - 0.003, -D / 2 - 0.01],
+      [0.195, H + 0.006, -D / 2 + 0.01],
+      0.001
+    );
+
+    // At the far end, a poster with a light behind it
+    p.at([W - 0.008, 0, -D / 2 + 0.002], 0, () => {
+      p.box([-0.007, 0.018, -0.049], [0.007, 0.222, 0.049], 0.003);
+      p.glow(() => {
+        for (const s of [-1, 1])
+          p.box(
+            [s * 0.0074 - 0.0004, 0.028, -0.041],
+            [s * 0.0074 + 0.0004, 0.212, 0.041],
+            0
+          );
+      });
+    });
+
+    // A map of the way, on the middle pane
+    p.box([-0.05, 0.12, -0.0042], [0.05, 0.2, -0.0012], 0.001);
+    p.ink(() => {
+      const stops: Point[] = [
+        [-0.038, 0.136],
+        [-0.02, 0.15],
+        [0.0, 0.15],
+        [0.014, 0.172],
+        [0.036, 0.184],
+      ];
+      stops.slice(1).forEach(([x, y], k) => {
+        const [a, b] = stops[k] as Point;
+        p.tube([a, b, -0.0046], [x, y, -0.0046], 0.0011, 0.0011, 6);
+      });
+      for (const [x, y] of stops)
+        p.tube([x, y, -0.0062], [x, y, -0.0042], 0.0028, 0.0028, 14);
+    });
+
+    // The bench, in slats
+    for (let k = 0; k < 4; k++)
+      p.box(
+        [-0.19, 0.049, -0.064 + k * 0.0125],
+        [0.12, 0.0535, -0.0535 + k * 0.0125],
+        0.0012
+      );
+    for (const x of [-0.16, -0.035, 0.09]) {
+      p.box([x - 0.003, 0.043, -0.062], [x + 0.003, 0.049, -0.016], 0.001);
+      p.box([x - 0.003, 0, -0.042], [x + 0.003, 0.045, -0.035], 0.001);
+      p.box([x - 0.006, 0, -0.056], [x + 0.006, 0.003, -0.022], 0.001);
+    }
+    // What somebody left there
+    p.at(
+      [-0.075, 0.0535, -0.036],
+      0.3,
+      () =>
+        p.ink(() => {
+          p.pad([0, 0.027, 0], [0.021, 0.028, 0.0125], 0.55);
+          p.pad([0, 0.017, -0.0125], [0.0155, 0.0135, 0.006], 0.5);
+          for (const s of [-1, 1])
+            p.tube([s * 0.011, 0.045, 0.01], [s * 0.014, 0.008, 0.014], 0.0022);
+          for (const s of [-1, 1])
+            p.tube([s * 0.006, 0.053, 0], [0, 0.0595, 0], 0.0013, 0.0013, 8);
+        }),
+      0.12
+    );
+    p.at(
+      [-0.036, 0.0555, -0.05],
+      -0.35,
+      () => {
+        p.ink(() =>
+          p.box([-0.0055, 0, -0.0011], [0.0055, 0.0225, 0.0011], 0.001)
+        );
+        p.glow(() =>
+          p.box([-0.0047, 0.0012, -0.0015], [0.0047, 0.0213, -0.0011], 0)
+        );
+      },
+      0.9
+    );
+  });
 }
 // Its nose to the left, its door open on this side. Hollow, with the light on.
 function bus(p: Place) {
@@ -615,345 +818,6 @@ function bus(p: Place) {
         p.box([-0.0015, 0.07, z], [0.0015, 0.17, z + 0.005]);
     });
 }
-// In real metres, nose toward +x: give it a size. A small hatchback, driven from
-// its right, which is +z. Hollow, so that a light left on inside gets out.
-function car(p: Place, open: boolean) {
-  const wheels = [1.24, -1.28];
-  const ARCH = 0.4;
-  const clamp = (n: number) => Math.min(Math.max(n, 0), 1);
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-  const middle: V3 = [-0.1, 0.65, 0];
-
-  // The body: a section, all the way along
-  const half = (x: number) =>
-    0.85 * (1 - 0.3 * clamp((Math.abs(x) - 1.15) / 0.8) ** 3);
-  const top = (x: number) =>
-    x > 1
-      ? 1 - 0.17 * ((x - 1) / 0.95) ** 2 - 0.12 * ((x - 1) / 0.95) ** 10
-      : 1 + 0.022 * (1 - x) - 0.1 * clamp((-1.62 - x) / 0.33) ** 3;
-  const low = (x: number) => {
-    let y = 0.23 + 0.1 * clamp((Math.abs(x) - 1.7) / 0.25) ** 2;
-    for (const at of wheels) {
-      const d = Math.abs(x - at);
-      if (d < ARCH) y = Math.max(y, 0.32 + Math.sqrt(ARCH * ARCH - d * d));
-    }
-    return y;
-  };
-  const body = (x: number, s: number, side: number): V3 => {
-    const [y0, y1, w] = [low(x), top(x), half(x)];
-    const y = Math.min(s / 0.6, 1) * (y1 - 0.07 - y0) + y0;
-    const h = (y - 0.23) / (y1 - 0.23);
-    const z = w * (1 - 0.07 * Math.abs(h - 0.55) ** 1.6 * 4);
-    if (s <= 0.6) return [x, y, side * z];
-    const turn = (clamp((s - 0.6) / 0.16) * Math.PI) / 2;
-    const edge = z - 0.07 * (1 - Math.cos(turn));
-    if (s <= 0.76) return [x, y1 - 0.07 + 0.07 * Math.sin(turn), side * edge];
-    const left = 1 - (s - 0.76) / 0.24;
-    return [x, y1 + 0.035 * (1 - left * left), side * edge * left];
-  };
-  // Where to cut it: closer together around the wheels and at the ends
-  const cuts = [
-    -1.95, -1.93, -1.89, -1.83, -1.76, 0.92, 1, 1.72, 1.8, 1.87, 1.92, 1.95,
-  ];
-  for (let x = -0.8; x < 0.75; x += 0.08) cuts.push(x);
-  for (const at of wheels)
-    for (let k = 0; k <= 16; k++) {
-      const x = at - Math.cos((k / 16) * Math.PI) * ARCH;
-      cuts.push(k === 0 ? x - 0.001 : k === 16 ? x + 0.001 : x);
-    }
-  cuts.push(0);
-  cuts.sort((a, b) => a - b);
-  const rows = [
-    0, 0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.632, 0.664, 0.696, 0.728,
-    0.76, 0.82, 0.88, 0.94, 1,
-  ];
-  const many = cuts.length - 1;
-  const at = (list: number[], t: number) => {
-    const k = Math.min(
-      Math.floor(t * (list.length - 1) + 1e-9),
-      list.length - 2
-    );
-    return lerp(
-      list[k] as number,
-      list[k + 1] as number,
-      t * (list.length - 1) - k
-    );
-  };
-  const door = (x: number, s: number) =>
-    x > 0 && x < 0.92 && s > 0.05 && s < 0.77;
-  for (const side of [-1, 1]) {
-    p.patch(
-      many,
-      rows.length - 1,
-      (u, v) => body(at(cuts, u), at(rows, v), side),
-      middle,
-      (i, j) => {
-        const x = ((cuts[i] as number) + (cuts[i + 1] as number)) / 2;
-        const s = ((rows[j] as number) + (rows[j + 1] as number)) / 2;
-        if (s > 0.76 && x < 1 && x > -1.76) return true; // the cabin
-        return open && side > 0 && door(x, s);
-      }
-    );
-    // The thickness of its lower edge
-    p.patch(
-      many,
-      1,
-      (u, v) => {
-        const b = body(at(cuts, u), 0, side);
-        return [b[0], b[1], b[2] - side * 0.09 * v];
-      },
-      [0, 5, 0]
-    );
-  }
-  for (const end of [-1, 1]) {
-    p.patch(
-      16,
-      12,
-      (u, v) => {
-        const f = 2 * u - 1;
-        const b = body(end * 1.95, 0.76 * v, 1);
-        return [
-          end * (1.95 + 0.05 * (1 - f * f)),
-          b[1] + 0.035 * (1 - f * f) * v ** 4,
-          b[2] * f,
-        ];
-      },
-      middle
-    );
-  }
-
-  // The cabin, out of strips, with the windows left out
-  const sills = [1.02, 0.87, 0.02, -0.07, -0.95, -1.79];
-  const rails = [0.3, 0.2, 0.0, -0.08, -0.9, -1.46];
-  const roof = (x: number) => 1.45 + 0.05 * (1 - ((x + 0.58) / 0.88) ** 2);
-  const wall = (a: number, v: number, side: number): V3 => {
-    const [x0, x1] = [at(sills, a / 5), at(rails, a / 5)];
-    return [
-      lerp(x0, x1, v),
-      lerp(top(x0) - 0.005, roof(x1), v),
-      side * (lerp(0.765, 0.6, v) + 0.03 * Math.sin(v * Math.PI)),
-    ];
-  };
-  const bands = [0, 0.05, 0.9, 1];
-  const strip = (f: (u: number, v: number) => V3, depth: V3 | null) => {
-    p.patch(5, 5, f, middle);
-    // Seen in the opening beside it, how thick it is
-    if (!depth) return;
-    for (const edge of [
-      (t: number) => f(0, t),
-      (t: number) => f(1, t),
-      (t: number) => f(t, 0),
-      (t: number) => f(t, 1),
-    ])
-      p.patch(5, 1, (u, v) => plus(edge(u), times(depth, v)), [0, 9, 0]);
-  };
-  const frame = (
-    f: (a: number, v: number) => V3,
-    across: number[],
-    holes: number[],
-    depth: V3
-  ) => {
-    for (let i = 0; i + 1 < across.length; i++)
-      for (let j = 0; j < 3; j++) {
-        if (j === 1 && holes.includes(i)) continue;
-        strip(
-          (u, v) =>
-            f(
-              lerp(across[i] as number, across[i + 1] as number, u),
-              lerp(bands[j] as number, bands[j + 1] as number, v)
-            ),
-          depth
-        );
-      }
-  };
-  for (const side of [-1, 1]) {
-    frame(
-      (a, v) => wall(a, v, side),
-      [0, 1, 2, 3, 4, 5],
-      [1, 3],
-      [0, 0, -side * 0.045]
-    );
-    // Rounded where the pieces meet
-    for (let k = 0; k < 10; k++)
-      p.tube(wall(k / 2, 1, side), wall((k + 1) / 2, 1, side), 0.028);
-    p.tube(wall(0, 0, side), wall(0, 1, side), 0.026);
-    p.tube(wall(5, 0, side), wall(5, 1, side), 0.026);
-    p.ball([0.83, 1.09, side * 0.92], [0.06, 0.07, 0.1]);
-  }
-  for (const [a, bow] of [
-    [0, 0.07],
-    [5, -0.05],
-  ] as const) {
-    frame(
-      (f, v) => {
-        const b = wall(a, v, 1);
-        return [b[0] + bow * (1 - f * f), b[1] + 0.035 * (1 - f * f), b[2] * f];
-      },
-      [-1, -0.9, 0.9, 1],
-      [1],
-      [a ? 0.04 : -0.04, 0, 0]
-    );
-  }
-  p.patch(
-    18,
-    14,
-    (u, v) => {
-      const [x, f] = [lerp(0.3, -1.46, u), 2 * v - 1];
-      const bow = lerp(0.07, -0.05, u) * (1 - f * f);
-      return [x + bow, roof(x) + 0.035 * (1 - f * f) + 0.004, 0.61 * f];
-    },
-    middle
-  );
-
-  // Inside
-  p.box([-1.76, 0.27, -0.6], [1.0, 0.33, 0.72]);
-  p.box([-1.76, 0.2, -0.56], [1.8, 0.27, 0.56]);
-  p.box([1.0, 0.27, -0.58], [1.75, 0.8, 0.58]);
-  p.box([0.7, 0.72, -0.72], [1.02, 0.98, 0.72], 0.05);
-  p.box([-1.76, 0.33, -0.62], [-1.5, 0.98, 0.62]);
-  const seat = (x: number, z: number, wide: number) => {
-    p.box([x - 0.26, 0.33, z - wide], [x + 0.24, 0.6, z + wide], 0.06);
-    p.at(
-      [x - 0.24, 0.52, z],
-      0,
-      () => {
-        p.box([-0.07, 0, -wide], [0.07, 0.6, wide], 0.055);
-        p.box([-0.045, 0.62, -0.13], [0.045, 0.8, 0.13], 0.04);
-      },
-      0,
-      0.2
-    );
-  };
-  seat(0.28, 0.36, 0.23);
-  seat(0.28, -0.36, 0.23);
-  seat(-0.72, 0, 0.56);
-  for (let k = 0; k < 18; k++) {
-    const on = (i: number): V3 => {
-      const t = (i / 18) * Math.PI * 2;
-      return [
-        0.62 + 0.05 * Math.sin(t),
-        0.92 + 0.17 * Math.sin(t),
-        0.36 + 0.17 * Math.cos(t),
-      ];
-    };
-    p.tube(on(k), on(k + 1), 0.016, 0.016, 8);
-  }
-  p.tube([0.62, 0.92, 0.36], [0.75, 0.86, 0.36], 0.035);
-  for (const side of [-1, 1]) {
-    const [a, b] = [side * 0.7, side * 0.735].sort((m, n) => m - n) as Point;
-    if (!(open && side > 0)) p.box([0, 0.33, a], [0.95, 0.99, b]);
-    p.box([-0.86, 0.33, a], [-0.02, 0.99, b]);
-  }
-
-  if (open) {
-    // The driver's door, on its hinge
-    const skin = (u: number, v: number, deep: number): V3 => {
-      const b = body(lerp(0.01, 0.91, u), lerp(0.055, 0.68, v), 1);
-      return [b[0] - 0.92, b[1], b[2] - deep - 0.82];
-    };
-    p.at([0.92, 0, 0.82], 1.0, () => {
-      p.patch(12, 10, (u, v) => skin(u, v, 0), [-0.46, 0.6, -0.05]);
-      p.patch(
-        12,
-        10,
-        (u, v) => [skin(u, v, 0)[0], skin(u, v, 0)[1], -0.08],
-        [-0.46, 0.6, 0]
-      );
-      for (const edge of [
-        (t: number): Point => [0, t],
-        (t: number): Point => [1, t],
-        (t: number): Point => [t, 0],
-        (t: number): Point => [t, 1],
-      ])
-        p.patch(
-          10,
-          1,
-          (u, v) => {
-            const on = skin(...edge(u), 0);
-            return [on[0], on[1], lerp(on[2], -0.08, v)];
-          },
-          [-0.46, 0.65, -0.04]
-        );
-      const rim = [
-        wall(2, 0, 1),
-        wall(2, 0.95, 1),
-        wall(1, 0.95, 1),
-        wall(1, 0, 1),
-      ].map((b): V3 => [b[0] - 0.92, b[1], b[2] - 0.82]);
-      rim.slice(1).forEach((b, k) => p.tube(rim[k] as V3, b, 0.024));
-      p.box([-0.84, 0.8, 0.0], [-0.68, 0.835, 0.045], 0.012);
-    });
-  }
-  // The lines of its other doors, and their handles
-  const line = (x: number, side: number, s0: number, s1: number) =>
-    p.ink(() =>
-      p.patch(
-        1,
-        10,
-        (u, v) =>
-          plus(body(x + 0.011 * u, lerp(s0, s1, v), side), [
-            0,
-            0,
-            side * 0.006,
-          ]),
-        middle
-      )
-    );
-  for (const side of [-1, 1]) {
-    line(-0.035, side, 0.05, 0.62);
-    if (!open || side < 0) line(0.92, side, 0.05, 0.62);
-    for (const x of open && side > 0 ? [-0.24] : [-0.24, 0.7]) {
-      const [a, b] = [side * 0.83, side * 0.87].sort((m, n) => m - n) as Point;
-      p.box([x - 0.08, 0.81, a], [x + 0.08, 0.84, b], 0.012);
-    }
-  }
-
-  for (const x of wheels) {
-    for (const s of [-1, 1]) {
-      p.at([x, 0.32, s * 0.84], s > 0 ? 0 : Math.PI, () => {
-        p.ink(() =>
-          p.lathe(
-            [0, 0, 0],
-            [
-              [0.215, -0.01],
-              [0.225, 0.005],
-              [0.28, 0.008],
-              [0.31, -0.01],
-              [0.32, -0.04],
-              [0.32, -0.21],
-            ]
-          )
-        );
-        p.lathe(
-          [0, 0, 0],
-          [
-            [0, 0],
-            [0.05, -0.004],
-            [0.055, -0.05],
-            [0.19, -0.06],
-            [0.2, -0.004],
-            [0.215, -0.004],
-          ]
-        );
-        for (let k = 0; k < 5; k++) {
-          const t = (k / 5) * Math.PI * 2 + 0.3;
-          p.tube(
-            [Math.cos(t) * 0.04, Math.sin(t) * 0.04, -0.03],
-            [Math.cos(t) * 0.2, Math.sin(t) * 0.2, -0.025],
-            0.028,
-            0.02,
-            8
-          );
-        }
-      });
-    }
-  }
-  p.ink(() => p.box([1.9, 0.4, -0.36], [2.006, 0.5, 0.36], 0.02));
-  p.glow(() => {
-    for (const s of [-1, 1]) p.ball([1.9, 0.64, s * 0.49], [0.13, 0.05, 0.13]);
-  });
-}
-
 // ---- what the pictures are on -----------------------------------------------
 // They stand behind the places, on the top of the stand itself. Pictures are
 // drawn at z -0.042.
@@ -1241,7 +1105,14 @@ const PLACES: (() => Place)[] = [
       p.box([-1.0 + k * 0.25, 0.008, -0.089], [-0.99 + k * 0.25, 0.062, -0.08]);
     for (let k = 0; k < 6; k++)
       p.box([-1.02 + k * 0.37, 0, -0.474], [-0.83 + k * 0.37, 0.0014, -0.464]);
-    p.at([0.02, 0, -0.27], Math.PI + 0.1, () => car(p, true), 0, 0, 0.17);
+    p.at(
+      [0.02, 0, -0.27],
+      Math.PI + 0.1,
+      () => sedan(p, { open: true }),
+      0,
+      0,
+      0.17
+    );
     return p;
   },
   // Causeway VTL. A queue of luggage, and one bus. Its door is open.
@@ -1448,43 +1319,117 @@ const PLACES: (() => Place)[] = [
     });
     return p;
   },
-  // UTHM Ride. The last bus went. Someone's bag is on the bench, and a pair of
-  // headlights is coming.
+  // UTHM Ride. The last bus went, and somebody put their phone down beside their
+  // bag. A car has said yes: it is coming up to the crossing with its lights on.
   () => {
-    const p = new Place([-0.52, 0.19, -0.27]);
+    const p = new Place([-0.65, 0.25, -0.13]);
     phone(p);
-    p.box([-0.82, 0, -0.34], [-0.22, 0.01, -0.12], 0.003);
-    p.at([-0.52, 0.01, -0.24], 0, () => {
-      p.box([-0.23, 0.2, -0.1], [0.23, 0.209, 0.1], 0.003);
-      for (const x of [-0.21, 0.21])
-        p.box([x - 0.005, 0, 0.075], [x + 0.005, 0.2, 0.085]);
-      p.box([-0.21, 0.03, 0.079], [0.09, 0.185, 0.082]);
-      p.glow(() => {
-        p.box([0.11, 0.03, 0.073], [0.2, 0.185, 0.081]);
-        p.box([-0.15, 0.196, -0.012], [0.15, 0.2, 0.012]);
-      });
-      p.box([-0.17, 0.05, 0.02], [0.06, 0.057, 0.065], 0.002);
-      for (const x of [-0.14, 0.03])
-        p.box([x - 0.004, 0, 0.03], [x + 0.004, 0.05, 0.055]);
-      p.ink(() => {
-        p.at(
-          [-0.09, 0.057, 0.04],
-          0.25,
-          () => {
-            p.box([-0.02, 0, -0.012], [0.02, 0.048, 0.014], 0.007);
-            p.box([-0.014, 0.004, -0.02], [0.014, 0.026, -0.011], 0.004);
-          },
-          0,
-          0.1
+    const KERB = -0.2;
+    const UP = 0.016;
+    // The pavement, its kerb in stones, and the strip that tells a stick it ends
+    p.plain(() =>
+      p.box([-1.128, 0, KERB], [1.128, UP - 0.0006, -0.0472], 0.0002)
+    );
+    p.flat([-1.128, UP, KERB], [1.128, UP, -0.047]);
+    for (let k = 0; k < 19; k++) {
+      const x = -1.127 + k * 0.1187;
+      p.box(
+        [x, 0, KERB - 0.014],
+        [x + 0.1172, UP + 0.0006, KERB + 0.001],
+        0.002
+      );
+    }
+    for (let k = 0; k < 20; k++)
+      for (const z of [0.012, 0.021])
+        p.box(
+          [-0.93 + k * 0.029, UP, KERB + z],
+          [-0.908 + k * 0.029, UP + 0.0018, KERB + z + 0.0045],
+          0.0006
         );
+    p.ink(() => {
+      // Down the middle of the road, over it, and where the water goes
+      for (let k = 0; k < 7; k++) {
+        const x = -1.09 + k * 0.33;
+        if (k !== 3) p.box([x, 0, -0.478], [x + 0.19, 0.0012, -0.47], 0);
+      }
+      for (let k = 0; k < 5; k++) {
+        const z = -0.452 + k * 0.046;
+        p.box([-0.02, 0, z], [0.17, 0.0012, z + 0.023], 0);
+      }
+      for (let k = 0; k < 6; k++)
+        p.box(
+          [-0.255 + k * 0.011, 0, KERB - 0.04],
+          [-0.249 + k * 0.011, 0.001, KERB - 0.018],
+          0
+        );
+    });
+
+    shelter(p, [-0.65, UP, -0.054]);
+
+    // The sign for the bus, with its times
+    p.at([-1.03, UP, KERB + 0.034], 0.12, () => {
+      p.tube([0, 0, 0], [0, 0.004, 0], 0.011, 0.009, 20);
+      p.tube([0, 0, 0], [0, 0.3, 0], 0.0032, 0.0032, 12);
+      p.tube([0, 0.275, -0.006], [0, 0.275, -0.0025], 0.03, 0.03, 36);
+      p.ink(() => {
+        p.tube([0, 0.275, -0.0068], [0, 0.275, -0.006], 0.025, 0.025, 36);
+        p.box([-0.017, 0.13, -0.0062], [0.017, 0.178, -0.0052], 0);
+      });
+      p.glow(() => {
+        // The same bus, in white
+        p.box([-0.014, 0.267, -0.0076], [0.014, 0.286, -0.0069], 0.002);
+      });
+      p.box([-0.021, 0.126, -0.0052], [0.021, 0.182, -0.0015], 0.0015);
+    });
+
+    // A bin, and posts to keep cars off the crossing
+    p.at([-0.3, UP, -0.085], 0, () => {
+      p.tube([0, 0, 0], [0, 0.07, 0], 0.021, 0.024, 32);
+      p.ink(() => p.tube([0, 0.07, 0], [0, 0.0706, 0], 0.019, 0.019, 32));
+    });
+    for (const x of [-0.05, 0.2])
+      p.at([x, UP, KERB + 0.028], 0, () => {
+        p.tube([0, 0, 0], [0, 0.082, 0], 0.0062, 0.0058, 16);
+        p.pad([0, 0.082, 0], [0.0062, 0.005, 0.0062], 1);
+        p.ink(() => p.tube([0, 0.066, 0], [0, 0.073, 0], 0.0066, 0.0066, 16));
+      });
+
+    // A street lamp, leaning over the road
+    p.at([0.33, UP, KERB + 0.05], 0, () => {
+      p.tube([0, 0, 0], [0, 0.03, 0], 0.0085, 0.0075, 16);
+      p.tube([0, 0.03, 0], [0, 0.38, 0], 0.005, 0.0036, 12);
+      const bend = (k: number): V3 => {
+        const t = (k / 10) * (Math.PI / 2);
+        return [0, 0.38 + 0.045 * Math.sin(t), -0.045 * (1 - Math.cos(t))];
+      };
+      for (let k = 0; k < 10; k++)
+        p.tube(bend(k), bend(k + 1), 0.0036, 0.0036, 10);
+      p.tube([0, 0.425, -0.045], [0, 0.425, -0.075], 0.0036, 0.0034, 10);
+      p.pad([0, 0.425, -0.1], [0.012, 0.0055, 0.032], 0.5);
+      p.glow(() => p.box([-0.008, 0.4185, -0.125], [0.008, 0.42, -0.078], 0));
+      p.lamps.push({
+        at: [0, 0.412, -0.1],
+        power: 1.5,
+        size: 0.012,
+        toward: [0.06, -1, -0.1],
+        spread: 1.05,
       });
     });
-    p.tube([-0.93, 0, -0.3], [-0.93, 0.17, -0.3], 0.003, 0.003, 6);
-    p.tube([-0.93, 0.165, -0.306], [-0.93, 0.165, -0.301], 0.022, 0.022, 16);
-    for (let k = 0; k < 9; k++)
-      p.box([-1.06 + k * 0.25, 0, -0.412], [-0.95 + k * 0.25, 0.002, -0.406]);
-    p.at([0.84, 0, -0.36], Math.PI + 0.06, () => car(p, false), 0, 0, 0.095);
-    streetLamp(p, 0.32, -0.16, 0.2, -0.07);
+
+    for (const [x, high, seed] of [
+      [0.6, 0.34, 3],
+      [0.97, 0.29, 11],
+    ] as const)
+      tree(p, [x, UP, -0.108], high, seed);
+
+    p.at(
+      [0.72, 0, -0.335],
+      Math.PI + 0.02,
+      () => sedan(p, { beams: 2.2 }),
+      0,
+      0,
+      0.115
+    );
     return p;
   },
   // AI Finance App. Every way up but one stops in the air.

@@ -1,27 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import withHandles from "~/components/handles";
 import { type Project } from "~/data/projects";
 import { stopOfCase } from "~/world/path";
-
-// Collaborators are credited by @handle, and the handles are real
-function withHandles(text: string) {
-  return text.split(/(@\w+)/).map((part, i) =>
-    part.startsWith("@") ? (
-      <a
-        key={i}
-        href={`https://github.com/${part.slice(1)}`}
-        target="_blank"
-        rel="noreferrer"
-        className="plain-link"
-      >
-        {part}
-      </a>
-    ) : (
-      part
-    )
-  );
-}
 
 const PICTURE_TIME = 5000; // ms each picture stays, while someone is there
 
@@ -154,6 +136,8 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
                   width={1080}
                   height={720}
                   loading="eager"
+                  // After what the room itself is made of
+                  {...{ fetchpriority: "low" }}
                   // Already the right size, and not to be compressed twice
                   unoptimized
                 />

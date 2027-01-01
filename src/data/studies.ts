@@ -118,8 +118,8 @@ export const studies: Study[] = [
     image: {
       src: "/projects/stratviz/builder.webp",
       alt: "A strategy built from blocks, beside its backtest",
-      width: 1280,
-      height: 853,
+      width: 2520,
+      height: 1500,
     },
     chapters: [
       {

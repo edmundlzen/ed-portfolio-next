@@ -8,6 +8,7 @@ import {
   MODEL,
   ROOM,
 } from "./layout";
+import { type Post } from "./lod";
 import { type V3 } from "./mesh";
 import { Place } from "./scenes";
 import { sedan } from "./sedan";
@@ -31,6 +32,8 @@ export interface Lamp {
   power: number;
 }
 export const lamps: Lamp[] = [];
+// What somebody walking round it would bump into, and only this file knows about
+export const posts: Post[] = [];
 
 const p = new Place([0, -9, 0], false);
 const box = (
@@ -462,12 +465,11 @@ for (const s of [-1, 1])
     [72, -37, 2.4],
     [74, -58, 3],
     [73, 0, 2.2],
-  ] as const)
-    p.ball(at(s * (x + between(-1, 1)), 0, z), [
-      r * S,
-      r * 0.42 * S,
-      r * 1.5 * S,
-    ]);
+  ] as const) {
+    const middle = s * (x + between(-1, 1));
+    p.ball(at(middle, 0, z), [r * S, r * 0.42 * S, r * 1.5 * S]);
+    posts.push({ x: middle, z, w: r * 0.75, d: r * 1.1, h: r * 0.42 });
+  }
 
 // Bare trees, twisted out of wire
 function tree(x: number, z: number, high: number) {
@@ -506,6 +508,7 @@ function tree(x: number, z: number, high: number) {
     }
   };
   branch([x, -0.05, z], [0, 1, 0], high * 0.27, 0.13, 4);
+  posts.push({ x, z, w: 0.1, d: 0.1, h: high });
 }
 for (const s of [-1, 1])
   for (const [x, z, high] of [
@@ -519,23 +522,5 @@ for (const s of [-1, 1])
     [74, -48, 8],
   ] as const)
     tree(s * x + between(-1, 1), z + between(-0.5, 0.5), high);
-
-// The water tower
-{
-  const [x, z, legs] = [56, 77, 24];
-  for (let k = 0; k < 3; k++) {
-    const a = (k * 2 * Math.PI) / 3 + Math.PI / 2;
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    p.tube(
-      at(x + c * 5, 0, z + s * 4),
-      at(x + c * 2.2, legs + 6, z + s * 2.2),
-      0.42 * S,
-      0.34 * S,
-      10
-    );
-  }
-  p.tube(at(x, 0, z), at(x, legs + 8, z), 0.6 * S, 0.6 * S, 12);
-  p.ball(at(x, legs + 11.5, z), [7 * S, 4.6 * S, 4.6 * S]);
-}
 
 export const office = p;

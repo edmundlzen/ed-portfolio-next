@@ -1,7 +1,7 @@
 // Where the visitor stands at each stop of the page. Sections opt in with
 // data-stop="n"; scrolling between two of them walks between two rows here.
-// A walkable version only has to stop calling poseAt() and drive the pose
-// itself: the world does not know or care that it is being scrolled.
+// Somebody walking about on their own (roam.ts) drives the pose instead: the
+// world does not know or care that it is being scrolled.
 
 import {
   DIRECTORY,
@@ -20,6 +20,9 @@ export interface Pose {
   z: number;
   yaw: number;
   pitch: number; // lens shift, not tilt
+  // Only for somebody walking about: whether they are outside the building. Round
+  // the back of it the numbers alone would say they are in the room.
+  out?: boolean;
 }
 
 const pose = (
@@ -56,6 +59,7 @@ function visit(tall: boolean): Pose[] {
 // The same place, measured in the room that this room is a model in
 export const outward = (p: Pose): Pose => ({
   ...p,
+  out: undefined,
   x: p.x * MODEL.scale,
   y: MODEL.y + p.y * MODEL.scale,
   z: MODEL.z + (p.z - ROOM.near) * MODEL.scale,
@@ -64,6 +68,7 @@ export const outward = (p: Pose): Pose => ({
 // And in the model at the end of this one
 export const inward = (p: Pose): Pose => ({
   ...p,
+  out: undefined,
   x: p.x / MODEL.scale,
   y: (p.y - MODEL.y) / MODEL.scale,
   z: ROOM.near + (p.z - MODEL.z) / MODEL.scale,
@@ -240,6 +245,9 @@ export function poseAt(stop: number, tall: boolean): Pose {
   return pose(x, up(i, k), z, yaw, pitch(i, k));
 }
 
+// The stretch of it where anyone may leave the path: from the car park on
+export const AFOOT = { from: 1, to: LAST_STOP - 1 };
+
 // Up against the glass of case i, still leaving room for its label
 export const closeTo = (i: number, tall: boolean): Pose =>
   tall
@@ -263,13 +271,14 @@ export function lean(from: Pose, i: number, x: number, y: number): Pose {
 export function between(a: Pose, b: Pose, k: number): Pose {
   const t = k * k * (3 - 2 * k);
   const mix = (m: number, n: number) => m + (n - m) * t;
-  return pose(
-    mix(a.x, b.x),
-    mix(a.y, b.y),
-    mix(a.z, b.z),
-    mix(a.yaw, b.yaw),
-    mix(a.pitch, b.pitch)
-  );
+  return {
+    x: mix(a.x, b.x),
+    y: mix(a.y, b.y),
+    z: mix(a.z, b.z),
+    yaw: mix(a.yaw, b.yaw),
+    pitch: mix(a.pitch, b.pitch),
+    out: a.out,
+  };
 }
 
 // Where the glass over case i falls on the screen, in CSS pixels
@@ -361,6 +370,27 @@ export function wordsAt(stop: number, from: number, to: number) {
     opacity: ease(1 - ahead) * ease(1 - behind),
     scale: 1 - 0.07 * ease(ahead) + 0.1 * behind * behind,
   };
+}
+
+// Where the page would be for someone this far along
+export function scrollFor(
+  z: number,
+  stopAt: (scrollY: number) => number,
+  tall: boolean
+) {
+  let [low, high] = [
+    0,
+    document.documentElement.scrollHeight - window.innerHeight,
+  ];
+  for (let i = 0; i < 26; i++) {
+    const y = (low + high) / 2;
+    const stop = stopAt(y);
+    const short =
+      stop < AFOOT.from || (stop < AFOOT.to && poseAt(stop, tall).z < z);
+    if (short) low = y;
+    else high = y;
+  }
+  return high;
 }
 
 // Reads the sections off the page and returns scroll position → stop

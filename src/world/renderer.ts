@@ -1,35 +1,67 @@
 import * as geometry from "./geometry";
 import { LIGHT_VERSION } from "./light";
 import {
+  BUILDING,
   DOOR,
+  LOT,
   CASES,
   MODEL,
   SCREEN,
   LECTERN,
   ROOM,
+  THRESHOLD,
   caseZ,
-  focal,
+  lensFor,
+  tiltOf,
   DISPLAYS,
   screenOf,
   seenThrough,
   signSide,
 } from "./layout";
-import { office } from "./office";
+import { OUTSIDE, stepFor, type Model, type Post } from "./lod";
 import { inward, outward, scaleAt, type Pose } from "./path";
-import { FRAGMENT, KIND, MIST, SKY_VERTEX, VERTEX } from "./shader";
+import {
+  AGAIN,
+  FRAGMENT,
+  GLOW,
+  KIND,
+  MIST,
+  PAINTS,
+  SKY_VERTEX,
+  VERTEX,
+  only,
+} from "./shader";
 
 interface Shape {
   vao: WebGLVertexArrayObject;
   vertices: number;
   instances: number;
-  parts?: { from: number; count: number }[];
+  parts?: Model["parts"];
 }
 
-interface Target {
+// Everything a picture of one size needs
+interface Picture {
   buffer: WebGLFramebuffer;
+  resolved: WebGLFramebuffer;
+  sharp: WebGLTexture;
+  into: WebGLFramebuffer; // what bleeds
+  softly: WebGLTexture;
+  low: number;
+  samples: number;
   width: number;
   height: number;
   dispose: () => void;
+}
+
+// A program, and what it has been told so far
+interface Paint {
+  program: WebGLProgram;
+  told: number;
+  wants: { value: Value; tell: (data: Float32Array) => void }[] | null;
+}
+interface Value {
+  data: Float32Array;
+  since: number;
 }
 
 // The fog of the shader, as the screen shows it
@@ -39,7 +71,34 @@ const FOG = [0.865, 0.895, 0.908].map((c) => Math.pow(c, 1 / 2.2)) as [
   number
 ];
 const MAX_PIXELS = 5_200_000;
+const FINE = 4; // looks at every pixel, for smooth edges
+// Better to begin gently than with a stutter; it goes up again if it can
+const SMALL_MACHINE =
+  typeof navigator !== "undefined" &&
+  (((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+    (navigator.hardwareConcurrency || 8) <= 4);
+// Most phones are glad to hear that nobody will read a thing again. Apple's cards
+// take longer over the message than over the work it saves.
+const APPLE =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.userAgent);
+const BACK = 0x80; // in the stencil: outside, seen from in here
+const SMALL = 0.6; // pixels: what is smaller is not worth drawing
+const SLOW = 18.2; // ms: more than that and some pictures are late
+const LOW = 96; // pixels, for what bleeds
 const TURN = 1100; // ms from one picture to the next
+// Standing still there is time to look again, each time a part of a pixel further
+// along, until every edge and every fine line is exactly as wide as it should be
+const LOOKS = 12;
+const part = (i: number, base: number) => {
+  let [k, step, sum] = [i, 1, 0];
+  while (k > 0) {
+    step /= base;
+    sum += step * (k % base);
+    k = Math.floor(k / base);
+  }
+  return sum;
+};
 
 // On the way down to the car park
 const weatherAt = (stop: number) => {
@@ -49,8 +108,11 @@ const weatherAt = (stop: number) => {
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
-  private scene: WebGLProgram;
+  private paints: (Paint | undefined)[] = []; // for each kind of thing
+  private programs: WebGLProgram[];
   private mist: WebGLProgram;
+  private glow: WebGLProgram;
+  private again: WebGLProgram;
   private at = new Map<
     WebGLProgram,
     Map<string, WebGLUniformLocation | null>
@@ -67,14 +129,17 @@ export class Renderer {
     ext: EXT_texture_filter_anisotropic;
     max: number;
   } | null;
-  private picture: Target | null = null;
+  private pictures: Picture[] = [];
   private parallel: { COMPLETION_STATUS_KHR: number } | null;
   private isReady = false;
-  private scale = 1;
+  private scale = SMALL_MACHINE ? 0.8 : 1;
   private pace = 14;
   private slowPace = 0;
   private settling = 0;
-  private floor = 0.75;
+  private frames = 0;
+  private samples = SMALL_MACHINE ? 2 : FINE;
+  // Never so few that it shows: on a fine screen that is later
+  private floor = Math.min(Math.max(0.5, 0.72 / (devicePixelRatio || 1)), 1);
   private tries = 0;
 
   private signs: WebGLTexture[] = [];
@@ -82,12 +147,14 @@ export class Renderer {
   private written = new Set<number>();
 
   // Throws when the browser can't do it; the page's own sky stays visible
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, regardless = true) {
     const gl = canvas.getContext("webgl2", {
       alpha: false,
       antialias: false,
       depth: false,
       powerPreference: "high-performance",
+      // Not one that only pretends to have a graphics card, unless asked
+      failIfMajorPerformanceCaveat: !regardless,
     });
     if (!gl) throw new Error("no WebGL2");
     this.gl = gl;
@@ -95,8 +162,17 @@ export class Renderer {
       COMPLETION_STATUS_KHR: number;
     } | null;
     this.bakeNoise();
-    this.scene = this.link(VERTEX, FRAGMENT);
+    const programs = PAINTS.map((kinds) => {
+      const program = this.link(only(VERTEX, kinds), only(FRAGMENT, kinds));
+      const paint: Paint = { program, told: 0, wants: null };
+      kinds.forEach((kind) => (this.paints[kind] = paint));
+      return program;
+    });
     this.mist = this.link(SKY_VERTEX, MIST);
+    this.glow = this.link(SKY_VERTEX, GLOW);
+    this.again = this.link(SKY_VERTEX, AGAIN);
+    this.programs = [...programs, this.mist, this.glow, this.again];
+    this.fine = !!gl.getExtension("EXT_color_buffer_float");
     const ext = gl.getExtension("EXT_texture_filter_anisotropic");
     this.anisotropy = ext && {
       ext,
@@ -109,10 +185,7 @@ export class Renderer {
       shell: this.shape(geometry.shell()),
       light: this.shape(geometry.light()),
       doorway: this.shape(geometry.doorway()),
-      building: {
-        ...this.shape(office, undefined, office.index),
-        parts: [{ from: 0, count: office.index.length }],
-      },
+      front: this.shape(geometry.front()),
       leaf: this.shape(geometry.leaf()),
       leafGlass: this.shape(geometry.leafGlass()),
       doorFrame: this.shape(geometry.doorFrame()),
@@ -125,7 +198,6 @@ export class Renderer {
       plate: this.shape(geometry.plate()),
       glass: this.shape(geometry.glass()),
       terminal: this.shape(geometry.terminal(), geometry.terminalPlaces()),
-      scenes: this.model(),
       sign: this.shape(geometry.lectern(), geometry.signPlaces()),
       words: this.shape(geometry.words()),
       directory: this.shape(geometry.directory()),
@@ -143,63 +215,109 @@ export class Renderer {
       { length: CASES },
       () => gl.createTexture() as WebGLTexture
     );
+    this.collect();
     this.resize();
   }
 
   // The light on the models, from `npm run bake`
-  private waiting = 4;
+  private arrived = new Set<string>();
   private lit = {} as Record<
     "corners" | "tops" | "office" | "lot",
     WebGLTexture
   >;
-  private model(): Shape {
-    const { data, index, parts } = geometry.scenes();
-    const load = (name: string) => {
-      const { gl } = this;
+  posts: Post[] = []; // what there is to bump into outside
+  // Called whenever there is more to see than before
+  onArrive: (() => void) | null = null;
+  private gone = false;
+  private came(name: string) {
+    this.arrived.add(name);
+    this.onArrive?.();
+  }
+
+  private collect() {
+    const { gl } = this;
+    const load = (name: string, first: boolean) => {
       const texture = gl.createTexture() as WebGLTexture;
-      const image = new Image();
-      const done = () => {
-        this.waiting--;
-      };
-      image.onload = () => {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        // Numbers, not a picture: they must arrive as they were written
-        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RGBA8,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          image
-        );
-        gl.pixelStorei(
-          gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,
-          gl.BROWSER_DEFAULT_WEBGL
-        );
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      const put = (source: TexImageSource | null) => {
+        const level = [gl.TEXTURE_2D, 0, gl.RGBA8] as const;
+        const as = [gl.RGBA, gl.UNSIGNED_BYTE] as const;
+        if (source) gl.texImage2D(...level, ...as, source);
+        // Something even, until it is here
+        else {
+          const grey = new Uint8Array([170, 170, 170, 255]);
+          gl.texImage2D(...level, 1, 1, 0, ...as, grey);
+        }
         this.filter(gl.LINEAR);
-        done();
       };
-      image.onerror = done;
-      image.src = `/world/${name}.webp?${LIGHT_VERSION}`;
+      put(null);
+      // Numbers, not a picture: they must arrive as they were written. They are
+      // unpacked out of the way, too.
+      fetch(`/world/${name}.webp?${LIGHT_VERSION}`, {
+        priority: first ? "high" : "auto",
+      } as RequestInit)
+        .then((answer) => answer.blob())
+        .then((blob) =>
+          createImageBitmap(blob, {
+            colorSpaceConversion: "none",
+            premultiplyAlpha: "none",
+          })
+        )
+        .then((image) => {
+          if (this.gone) return;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          put(image);
+          image.close();
+        })
+        .catch((error) => console.warn("no light:", error))
+        .finally(() => this.came(name));
       return texture;
     };
     this.lit = {
-      corners: load("corners"),
-      tops: load("tops"),
-      office: load("office"),
-      lot: load("lot"),
+      office: load("office", true),
+      lot: load("lot", true),
+      corners: load("corners", false),
+      tops: load("tops", false),
     };
-    return { ...this.shape({ data }, undefined, index), parts };
+
+    const take = (name: string, { data, index, parts, posts }: Model) => {
+      if (this.gone) return;
+      if (posts) this.posts = posts;
+      this.shapes[name] = { ...this.shape({ data }, undefined, index), parts };
+      this.came(name);
+    };
+    const here = () =>
+      void import("./models").then(({ building, inCases }) => {
+        take("building", building());
+        take("scenes", inCases());
+      });
+    try {
+      const worker = new Worker(new URL("./models.worker.ts", import.meta.url));
+      worker.onmessage = ({
+        data: { name, model },
+      }: MessageEvent<{ name: string; model: Model }>) => {
+        take(name, model);
+        if (name === "scenes") worker.terminate();
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        here();
+      };
+    } catch {
+      here();
+    }
   }
 
-  // True once everything has compiled. Throws if it can't.
-  ready() {
+  // True once there is something to show: in front of the building that is the
+  // building, and further in everything. Throws if it can't.
+  ready(further: boolean) {
     if (this.isReady) return true;
-    if (this.waiting) return false;
+    const needs = ["building", "office", "lot"];
+    if (further) needs.push("scenes", "corners", "tops");
+    if (!needs.every((name) => this.arrived.has(name))) return false;
     const { gl } = this;
-    const programs = [this.scene, this.mist];
+    const { programs } = this;
     if (
       this.parallel &&
       !programs.every((program) =>
@@ -233,19 +351,22 @@ export class Renderer {
     );
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
-    this.allocate(this.scale);
+    this.forget();
   }
 
   // Puts a picture, or the current frame of a video, into case i. With turn, it
   // comes in over the one before it.
   setWork(
     i: number,
-    source: HTMLImageElement | HTMLVideoElement,
+    source: HTMLImageElement | HTMLVideoElement | ImageBitmap,
     turn = false
   ) {
-    const isVideo = source instanceof HTMLVideoElement;
-    const width = isVideo ? source.videoWidth : source.naturalWidth;
-    const height = isVideo ? source.videoHeight : source.naturalHeight;
+    const [width, height] =
+      source instanceof HTMLVideoElement
+        ? [source.videoWidth, source.videoHeight]
+        : source instanceof HTMLImageElement
+        ? [source.naturalWidth, source.naturalHeight]
+        : [source.width, source.height];
     if (!width || !height) return;
     if (turn && this.aspects[i * 2]) {
       const before = this.past[i] as WebGLTexture;
@@ -304,6 +425,11 @@ export class Renderer {
     });
   }
 
+  // For pictures of the room with something left out (scripts/stills.ts)
+  hide(names: string[]) {
+    names.forEach((name) => delete this.shapes[name]);
+  }
+
   // The plaque beside case i
   setSign(i: number, source: HTMLCanvasElement) {
     this.upload(this.signs[i] as WebGLTexture, source);
@@ -340,47 +466,141 @@ export class Renderer {
   // One call is one finished picture. Pass dt while moving, so slow machines
   // can trade pixels for pace. Anything standing still is drawn in full: fewer
   // pixels, stretched, look like steps along every edge.
-  draw(pose: Pose, stop: number, dt: number | null, dusk = 0) {
+  private foot = 0;
+  private zoom = 0;
+  private brisk = false;
+  draw(
+    pose: Pose,
+    stop: number,
+    dt: number | null,
+    dusk: number,
+    foot = 0,
+    zoom = 0
+  ) {
     const { gl } = this;
+    this.foot = foot;
+    this.zoom = zoom;
     const want = dt === null ? 1 : this.adapt(dt);
-    if (this.picture?.width !== Math.round(this.canvas.width * want)) {
-      this.allocate(want);
-    }
-    const picture = this.picture as Target;
+    this.brisk = dt !== null && this.coarse;
+    const picture = this.sized(want);
+    this.jitter = [0, 0];
     this.scenery(picture, pose, stop, dusk);
+    this.looks = 0;
+    this.last = dt === null ? { pose: { ...pose }, stop, dusk } : null;
+    this.resolve(picture);
 
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, picture.buffer);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.resolved);
-    const { width, height } = picture;
-    gl.blitFramebuffer(
-      0,
-      0,
-      width,
-      height,
-      0,
-      0,
-      width,
-      height,
-      gl.COLOR_BUFFER_BIT,
-      gl.NEAREST
-    );
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [
-      gl.COLOR_ATTACHMENT0,
-      gl.DEPTH_STENCIL_ATTACHMENT,
-    ]);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
-    gl.useProgram(this.mist);
-    gl.bindTexture(gl.TEXTURE_2D, this.sharp);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, picture.sharp);
     gl.generateMipmap(gl.TEXTURE_2D);
-    const u = (name: string) => this.uniform(this.mist, name);
-    const large = scaleAt(stop);
+    // What bleeds is so soft that a handful of pixels hold all of it
+    gl.useProgram(this.glow);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, picture.into);
+    gl.viewport(0, 0, picture.low, LOW);
+    gl.uniform1i(this.uniform(this.glow, "uImage"), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.finish(picture, stop);
+  }
+
+  // One more look at what was drawn last, if nobody has moved since. True while
+  // there is more to be had from it.
+  polish() {
+    const { gl, last } = this;
+    const picture = this.pictures[0];
+    if (!last || !picture || !this.fine || gl.isContextLost()) return false;
+    if (!this.looks) {
+      this.better ??= this.thorough(picture);
+      if (!this.better) return (this.fine = false);
+      this.add(picture);
+    }
+    const k = this.looks;
+    this.jitter = [
+      ((part(k, 2) - 0.5) * 2) / picture.width,
+      ((part(k, 3) - 0.5) * 2) / picture.height,
+    ];
+    this.brisk = false;
+    this.scenery(picture, last.pose, last.stop, last.dusk);
+    this.resolve(picture);
+    this.add(picture);
+    this.finish(picture, last.stop);
+    return this.looks < LOOKS;
+  }
+
+  private jitter: [number, number] = [0, 0];
+  private looks = 0;
+  private fine = false; // whether it can add up pictures
+  private last: { pose: Pose; stop: number; dusk: number } | null = null;
+  private better: { buffer: WebGLFramebuffer; texture: WebGLTexture } | null =
+    null;
+  private thorough({ width, height }: Picture) {
+    const { gl } = this;
+    const texture = gl.createTexture() as WebGLTexture;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, width, height);
+    this.filter(gl.LINEAR);
+    const buffer = this.onto(texture);
+    const whole =
+      gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    return whole ? { buffer, texture } : null;
+  }
+
+  // Every look counts as much as the others
+  private add(picture: Picture) {
+    const { gl } = this;
+    if (!this.better) return;
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, 1 / ++this.looks);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.better.buffer);
+    gl.viewport(0, 0, picture.width, picture.height);
+    gl.useProgram(this.again);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, picture.sharp);
+    gl.uniform1i(this.uniform(this.again, "uImage"), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  }
+
+  private resolve({ buffer, resolved, width, height }: Picture) {
+    const { gl } = this;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved);
+    const done = (slot: number) =>
+      APPLE || gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [slot]);
+    done(gl.DEPTH_STENCIL_ATTACHMENT);
+    const all = [0, 0, width, height] as const;
+    gl.blitFramebuffer(...all, ...all, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    done(gl.COLOR_ATTACHMENT0);
+  }
+
+  // Onto the page, with the haze over it
+  private finish({ sharp, softly, width, height }: Picture, stop: number) {
+    const { gl, mist } = this;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(mist);
+    const finer = this.looks ? this.better : null;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, finer?.texture ?? null);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, softly);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sharp);
+    const u = (name: string) => this.uniform(mist, name);
+    const large = Math.max(scaleAt(stop), this.foot);
     const tall = height > width;
     gl.uniform1i(u("uImage"), 0);
+    gl.uniform1i(u("uGlow"), 2);
+    gl.uniform1i(u("uFine"), 5);
+    gl.uniform1f(u("uFiner"), finer ? 1 : 0);
     gl.uniform2f(u("uSize"), this.canvas.width, this.canvas.height);
     gl.uniform1f(u("uTilt"), 1 - 0.75 * large);
     gl.uniform1f(u("uFocus"), 0.5 + (tall ? 0.12 : 0.03) * large);
@@ -389,7 +609,8 @@ export class Renderer {
 
   dispose() {
     const { gl } = this;
-    this.picture?.dispose();
+    this.gone = true;
+    this.forget();
     [
       ...this.work,
       ...this.past,
@@ -398,17 +619,69 @@ export class Renderer {
       ...this.more.flat().map(({ texture }) => texture),
     ].forEach((texture) => gl.deleteTexture(texture));
     gl.deleteTexture(this.directory);
-    gl.deleteProgram(this.scene);
-    gl.deleteProgram(this.mist);
+    this.programs.forEach((program) => gl.deleteProgram(program));
   }
 
-  private resolved: WebGLFramebuffer | null = null;
-  private sharp: WebGLTexture | null = null;
+  // What the programs are to know. Each is only told what is new to it, and only
+  // when something is drawn with it.
+  private values = new Map<string, Value>();
+  private news = 1;
+  private value(name: string) {
+    let value = this.values.get(name);
+    if (!value) {
+      value = { data: new Float32Array(CASES), since: 0 };
+      this.values.set(name, value);
+    }
+    return value;
+  }
+  private set(name: string, ...to: number[]) {
+    const value = this.value(name);
+    let same = value.since > 0;
+    for (let i = 0; i < to.length; i++) {
+      const n = Math.fround(to[i] as number);
+      if (value.data[i] !== n) same = false;
+      value.data[i] = n;
+    }
+    if (!same) value.since = ++this.news;
+  }
+  private using: Paint | null = null;
+  private paint(kind: number) {
+    const { gl } = this;
+    const paint = this.paints[kind] as Paint;
+    if (this.using !== paint) gl.useProgram(paint.program);
+    this.using = paint;
+    this.set("uKind", kind);
+    paint.wants ??= this.wishes(paint.program);
+    for (const { value, tell } of paint.wants)
+      if (value.since > paint.told) tell(value.data);
+    paint.told = this.news;
+  }
+  private wishes(program: WebGLProgram) {
+    const { gl } = this;
+    const many = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
+    return Array.from({ length: many }, (_, i) => {
+      const { name, type, size } = gl.getActiveUniform(
+        program,
+        i
+      ) as WebGLActiveInfo;
+      const at = gl.getUniformLocation(program, name);
+      const plain = name.replace("[0]", "");
+      const tell = (data: Float32Array) => {
+        const [x = 0, y = 0, z = 0] = data;
+        if (type === gl.FLOAT && size > 1) gl.uniform1fv(at, data, 0, size);
+        else if (type === gl.FLOAT) gl.uniform1f(at, x);
+        else if (type === gl.FLOAT_VEC2) gl.uniform2f(at, x, y);
+        else if (type === gl.FLOAT_VEC3) gl.uniform3f(at, x, y, z);
+        else gl.uniform1i(at, x); // a number of something, or a picture
+      };
+      return { value: this.value(plain), tell };
+    });
+  }
 
-  private scenery(target: Target, pose: Pose, stop: number, dusk: number) {
-    const { gl, shapes, scene } = this;
+  private scenery(target: Picture, pose: Pose, stop: number, dusk: number) {
+    const { gl, shapes } = this;
     const { width, height } = target;
-    const u = (name: string) => this.uniform(scene, name);
+    this.using = null;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer);
     gl.viewport(0, 0, width, height);
     gl.disable(gl.BLEND);
@@ -416,33 +689,34 @@ export class Renderer {
     gl.depthMask(true);
     const [r, g, b] = FOG;
     // How far this is from indoors, where the night is another colour
-    const out =
-      stop < 2
-        ? weatherAt(stop) * Math.min(Math.max(ROOM.near - pose.z, 0) / 70, 1)
-        : 0;
+    const loose = this.foot > 0; // somebody is walking about
+    const abroad = loose && (pose.out ?? false);
+    const out = loose
+      ? 1
+      : stop < 2
+      ? weatherAt(stop) * Math.min(Math.max(ROOM.near - pose.z, 0) / 70, 1)
+      : 0;
     const dim = (day: number, sky: number) =>
       day + (day * 0.08 + (sky - day * 0.08) * out - day) * dusk;
     gl.clearColor(dim(r, 0.123), dim(g, 0.173), dim(b, 0.256), 1);
     gl.stencilMask(0xff);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    gl.useProgram(scene);
-    gl.uniform3f(
-      u("uLook"),
-      Math.sin(pose.yaw),
-      Math.cos(pose.yaw),
-      Math.tan(pose.pitch)
-    );
-    gl.uniform2f(u("uLens"), focal(height > width), width / height);
-    gl.uniform1f(u("uHeight"), height);
-    gl.uniform1f(u("uDusk"), dusk);
-    gl.uniform1f(u("uOut"), out);
-    gl.uniform1fv(u("uWide[0]"), this.wide);
-    gl.uniform1i(u("uWork"), 0);
-    gl.uniform1i(u("uNoise"), 1);
-    gl.uniform1i(u("uPast"), 2);
-    gl.uniform1i(u("uLit"), 3);
-    gl.uniform1i(u("uTop"), 4);
+    const lens = lensFor(height > width, this.foot, this.zoom);
+    const tilt = tiltOf(pose.pitch, this.foot);
+    this.set("uLook", Math.sin(pose.yaw), Math.cos(pose.yaw), tilt.shift);
+    this.set("uTilt", tilt.sin, tilt.cos);
+    this.set("uJitter", ...this.jitter);
+    this.set("uLens", lens, width / height);
+    this.set("uHeight", height);
+    this.set("uDusk", dusk);
+    this.set("uOut", loose ? 0 : out);
+    this.set("uWide", ...this.wide);
+    this.set("uWork", 0);
+    this.set("uNoise", 1);
+    this.set("uPast", 2);
+    this.set("uLit", 3);
+    this.set("uTop", 4);
     const light = (corners: WebGLTexture, tops: WebGLTexture) => {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, corners);
@@ -452,9 +726,9 @@ export class Renderer {
     };
     light(this.lit.corners, this.lit.tops);
 
-    const outside = Math.max(ROOM.near - pose.z, 0);
-    const near = 0.25 + outside * 0.03;
-    const far = outside ? 40000 : 480; // past the last opening
+    const outside = loose ? 0 : Math.max(ROOM.near - pose.z, 0);
+    const near = abroad ? 0.12 : 0.25 + outside * 0.03;
+    const far = abroad ? 3000 : outside ? 40000 : 480; // past the last opening
 
     // Every room keeps its own metres; only the eye moves between them
     interface Level {
@@ -465,14 +739,58 @@ export class Renderer {
       seen: number;
       inside: number; // how many doors it is seen through
     }
-    // In front of the door, not yet in it
-    const without = (from: Pose) => from.z < DOOR.z - 0.8;
+    // In front of the door, not yet in it, or anywhere else around the building
+    const without = ({ x, y, z, out }: Pose) =>
+      out ??
+      (z < DOOR.z - 0.8 || z > ROOM.far || y > ROOM.h || Math.abs(x) > ROOM.w);
+    // How far in front of the eye case i is, whichever way that looks
+    const [sin, cos] = [Math.sin(pose.yaw), Math.cos(pose.yaw)];
+    const ahead = (i: number, from: Pose) =>
+      (caseZ(i) - from.z) * cos - from.x * sin;
+    const BESIDE = -3; // its sign and its corners may still be in view
+    const half = width / height / (2 * lens); // of the view, a metre away
+    const seen = (i: number, from: Pose) => {
+      const z = ahead(i, from);
+      const x = (caseZ(i) - from.z) * sin + from.x * cos;
+      return z > BESIDE && Math.abs(x) < Math.max(z, 0) * half + 3.5;
+    };
+    // How many pixels a metre is, that far away
+    // Whether any of a ball is in the picture, whichever way the head is held
+    const ahead3 = [sin * tilt.cos, tilt.sin, cos * tilt.cos] as const;
+    const corner = Math.atan(
+      Math.hypot(half, 1 / (2 * lens) + Math.abs(tilt.shift))
+    );
+    const inView = (x: number, y: number, z: number, r: number) => {
+      const off = Math.hypot(x, y, z);
+      if (off <= r) return true;
+      const along = (x * ahead3[0] + y * ahead3[1] + z * ahead3[2]) / off;
+      return Math.acos(Math.min(along, 1)) < corner + Math.asin(r / off);
+    };
+    const metre = (away: number) => (lens * height) / Math.max(away, 0.05);
+    const nearest = (from: Pose) =>
+      Math.hypot(
+        from.z - Math.min(Math.max(from.z, caseZ(0)), caseZ(CASES - 1)),
+        from.x,
+        from.y - 1.5
+      );
+    // Out in the car park, the hall around it is so much further off that it has
+    // a part of the depth to itself
+    const span = { beyond: false, from: 0, to: 1 };
+    const spread = (beyond: boolean) => {
+      if (!abroad) return;
+      Object.assign(
+        span,
+        beyond ? { beyond, from: 0.9, to: 1 } : { beyond, from: 0, to: 0.9 }
+      );
+      gl.depthRange(span.from, span.to);
+    };
     const enter = ({ from, scale, murk, wild, seen }: Level) => {
-      gl.uniform3f(u("uPos"), from.x, from.y, from.z);
-      gl.uniform2f(u("uClip"), near / scale, far / scale);
-      gl.uniform1f(u("uMurk"), murk);
-      gl.uniform1f(u("uWild"), wild);
-      gl.uniform1f(u("uSeen"), seen);
+      this.set("uPos", from.x, from.y, from.z);
+      const [n, f] = span.beyond ? [20, 40000] : [near, far];
+      this.set("uClip", n / scale, f / scale);
+      this.set("uMurk", murk);
+      this.set("uWild", wild);
+      this.set("uSeen", seen);
     };
     // The room a room is a model in, and the model at the end of a room
     const modelIn = (room: Level, wild: number): Level => ({
@@ -492,9 +810,9 @@ export class Renderer {
     ) => {
       const shape = shapes[name];
       if (!shape) return;
-      gl.uniform1i(u("uKind"), kind);
-      gl.uniform3f(u("uCentre"), ...centre);
-      gl.uniform3f(u("uScale"), ...scale);
+      this.set("uCentre", ...centre);
+      this.set("uScale", ...scale);
+      this.paint(kind);
       gl.bindVertexArray(shape.vao);
       if (shape.instances) {
         gl.drawArraysInstanced(
@@ -507,48 +825,108 @@ export class Renderer {
     };
     // They open inward as you walk up to them
     const doors = (from: Pose, leaf: string, rest: string, kind: number) => {
-      if (from.z > ROOM.near + 2.5) return;
-      const k = Math.min(Math.max((DOOR.z - 5 - from.z) / 17, 0), 1);
+      const mine = loose && from.out !== undefined;
+      if (!mine && from.z > ROOM.near + 2.5) return;
+      const off = !mine
+        ? DOOR.z - 5 - from.z
+        : from.out
+        ? Math.hypot(from.x, DOOR.z - from.z) - 5
+        : from.z - DOOR.z - 7;
+      const k = Math.min(Math.max(off / 17, 0), 1);
       const open = 1.5 * (1 - k * k * (3 - 2 * k));
       draw(rest, kind, [0, 0, DOOR.z]);
-      gl.uniform1f(u("uSwing"), open);
+      this.set("uSwing", open);
       for (const side of [-1, 1])
         draw(leaf, kind, [side * DOOR.hinge, 0, DOOR.z], [-side, 1, 1]);
-      gl.uniform1f(u("uSwing"), 0);
+      this.set("uSwing", 0);
     };
+    // The building and all around it, in the building's own light. Only the blocks
+    // of it that are in view, and of those only the pieces large enough to see.
+    const SIZE = 1 / MODEL.scale;
+    // A slow machine leaves out a little more while it is moving
+    const small = this.brisk ? SMALL * 2 : SMALL;
+    const grounds = (from: Pose, all: boolean) => {
+      light(this.lit.office, this.lit.lot);
+      this.set("uCentre", 0, 0, ROOM.near);
+      this.set("uScale", SIZE, SIZE, SIZE);
+      this.paint(KIND.building);
+      gl.bindVertexArray(shapes.building?.vao ?? null);
+      (shapes.building?.parts ?? [])
+        .filter(({ which }) => all || which < OUTSIDE)
+        .map(({ from: first, steps, ball }) => {
+          const x = ball[0] * SIZE - from.x;
+          const y = ball[1] * SIZE - from.y;
+          const z = ball[2] * SIZE + ROOM.near - from.z;
+          const r = ball[3] * SIZE;
+          const away = inView(x, y, z, r)
+            ? Math.max(Math.hypot(x, y, z) - r, 0)
+            : Infinity;
+          return { first, steps, away };
+        })
+        .filter(({ away }) => away < Infinity)
+        .sort((a, b) => a.away - b.away)
+        .forEach(({ first, steps, away }) => {
+          const count = steps[stepFor(small / metre(away) / SIZE)] ?? 0;
+          if (count)
+            gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+        });
+      light(this.lit.corners, this.lit.tops);
+    };
+    // The hole between outside and in. Somebody standing in it is not to see
+    // past its edge, so then it stays a little ahead of them.
+    const LEDGE = 0.45;
+    const hole = (from: Pose) =>
+      draw("doorway", KIND.light, [
+        0,
+        0,
+        !loose || from.out === undefined
+          ? 0
+          : from.out
+          ? Math.max(from.z + LEDGE - THRESHOLD, 0)
+          : Math.min(from.z - LEDGE - THRESHOLD, 0),
+      ]);
+    // Marks it in the stencil, and forgets what was drawn there
+    const open = (from: Pose, mark: () => void, then: () => void) => {
+      gl.colorMask(false, false, false, false);
+      mark();
+      hole(from);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      then();
+      gl.depthFunc(gl.ALWAYS);
+      gl.depthRange(span.to, span.to);
+      hole(from);
+      gl.depthRange(span.from, span.to);
+      gl.depthFunc(gl.LESS);
+      gl.colorMask(true, true, true, true);
+    };
+    const doorSeen = (from: Pose) =>
+      inView(-from.x, 2 - from.y, THRESHOLD - from.z, 4.5);
+    // Whether the room can be seen at all: not from round the back
+    const shut = (from: Pose) =>
+      loose && !!from.out && (from.z > THRESHOLD || !doorSeen(from));
     // Roughly front to back, so that little is shaded twice
     const room = ({ from, inside }: Level) => {
       gl.stencilFunc(gl.EQUAL, inside, 0xff);
       if (without(from)) {
-        // The building, and then the hole in it. What was drawn there is
-        // forgotten, and the room is only drawn where the hole can be seen.
+        // The building, and then the hole in it. The room is only drawn where
+        // the hole can be seen.
         gl.stencilFunc(gl.EQUAL, inside - 1, 0xff);
-        light(this.lit.office, this.lit.lot);
-        gl.uniform1i(u("uKind"), KIND.building);
-        gl.uniform3f(u("uCentre"), 0, 0, ROOM.near);
-        const size = 1 / MODEL.scale;
-        gl.uniform3f(u("uScale"), size, size, size);
-        gl.bindVertexArray(shapes.building?.vao ?? null);
-        const count = shapes.building?.parts?.[0]?.count ?? 0;
-        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
-        light(this.lit.corners, this.lit.tops);
-        gl.colorMask(false, false, false, false);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-        draw("doorway", KIND.light);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-        gl.stencilFunc(gl.EQUAL, inside, 0xff);
-        gl.depthFunc(gl.ALWAYS);
-        gl.depthRange(1, 1);
-        draw("doorway", KIND.light);
-        gl.depthRange(0, 1);
-        gl.depthFunc(gl.LESS);
-        gl.colorMask(true, true, true, true);
+        if (from.out) this.set("uOut", 1);
+        grounds(from, true);
+        if (from.out) this.set("uOut", 0);
+        if (shut(from)) return;
+        open(
+          from,
+          () => gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR),
+          () => gl.stencilFunc(gl.EQUAL, inside, 0xff)
+        );
       }
       doors(from, "leaf", "doorFrame", KIND.frame);
       draw("plinths", KIND.plinth);
-      for (let i = 0; i < CASES; i++) {
+      const close = metre(nearest(from)) > 1;
+      for (let i = 0; close && i < CASES; i++) {
         const [w, h] = [this.sizes[i * 2] ?? 0, this.sizes[i * 2 + 1] ?? 0];
-        if (!w || caseZ(i) < from.z) continue;
+        if (!w || !seen(i, from)) continue;
         const turned = this.turned[i] as number;
         const screen = screenOf(i, 1);
         if (turned < 1) {
@@ -556,9 +934,9 @@ export class Renderer {
           gl.bindTexture(gl.TEXTURE_2D, this.past[i] as WebGLTexture);
           gl.activeTexture(gl.TEXTURE0);
         }
-        gl.uniform1f(u("uTurn"), turned);
-        gl.uniform3f(
-          u("uAspects"),
+        this.set("uTurn", turned);
+        this.set(
+          "uAspects",
           this.aspects[i * 2] as number,
           this.aspects[i * 2 + 1] || 1,
           w / h
@@ -572,20 +950,23 @@ export class Renderer {
         );
         for (const { x, y, w, h, texture, aspect } of this.more[i] ?? []) {
           if (!aspect) continue;
-          gl.uniform1f(u("uTurn"), 1);
-          gl.uniform3f(u("uAspects"), aspect, 1, w / h);
+          this.set("uTurn", 1);
+          this.set("uAspects", aspect, 1, w / h);
           gl.bindTexture(gl.TEXTURE_2D, texture);
           draw("plate", KIND.plate, [x, y, caseZ(i) + SCREEN.z], [w, h, 0.022]);
         }
       }
-      draw("terminal", KIND.terminal);
+      if (close) draw("terminal", KIND.terminal);
       // Too far away to see, they are not worth drawing
-      shapes.scenes?.parts?.forEach(({ from: first, count }, i) => {
-        const away = caseZ(i) - from.z;
-        if (away < 0 || away > 90) return;
-        gl.uniform1i(u("uKind"), KIND.scene);
-        gl.uniform3f(u("uCentre"), 0, 0, 0);
-        gl.uniform3f(u("uScale"), 1, 1, 1);
+      const lit = this.arrived.has("corners") && this.arrived.has("tops");
+      shapes.scenes?.parts?.forEach(({ from: first, steps }, i) => {
+        if (!lit || !seen(i, from) || ahead(i, from) > 90) return;
+        const away = Math.hypot(caseZ(i) - from.z, from.x, from.y - 1.2) - 1.2;
+        const count = steps[stepFor(small / metre(away))] ?? 0;
+        if (!count) return;
+        this.set("uCentre", 0, 0, 0);
+        this.set("uScale", 1, 1, 1);
+        this.paint(KIND.scene);
         gl.bindVertexArray(shapes.scenes?.vao ?? null);
         gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
       });
@@ -596,7 +977,7 @@ export class Renderer {
         draw("directory", KIND.directory);
       }
       for (const i of this.written) {
-        if (caseZ(i) < from.z) continue;
+        if (!close || !seen(i, from)) continue;
         gl.bindTexture(gl.TEXTURE_2D, this.signs[i] as WebGLTexture);
         draw("words", KIND.words, [
           LECTERN.x * signSide(i),
@@ -605,23 +986,51 @@ export class Renderer {
         ]);
       }
       draw("column", KIND.column);
-      draw("stand", KIND.stand);
+      if (!span.beyond) draw("stand", KIND.stand);
       draw("ceiling", KIND.ceiling);
       draw("shell", KIND.shell);
       draw("light", KIND.light);
+      // And the other way: out of the door, for somebody who looks back
+      if (!loose || from.out !== false) return;
+      draw("front", KIND.shell);
+      if (!doorSeen(from)) return;
+      open(
+        from,
+        () => {
+          gl.stencilFunc(gl.EQUAL, BACK, BACK - 1);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        },
+        () => gl.stencilFunc(gl.EQUAL, BACK, 0xff)
+      );
+      this.set("uOut", 1);
+      grounds(from, false);
+      this.set("uOut", 0);
     };
     // The room you stand in is clear, and the one around a model you look at is
     // hazy. On the way down to the car park that haze closes in, until the hall
     // the building stood in is just the weather.
     const fog = 1 - scaleAt(stop);
     const arriving = stop < 2;
-    const weather = arriving ? weatherAt(stop) : 0;
-    const parent = arriving && outside > 0 && weather < 1; // then it is all fog
+    // On foot it comes out of the fog from about the middle of the car park on
+    const edge = Math.min(
+      BUILDING.w + LOT.side - Math.abs(pose.x),
+      pose.z - ROOM.near + LOT.deep,
+      LOT.back - pose.z
+    );
+    const off = Math.min(Math.max((edge - 25) / 70, 0), 1);
+    const lost = 1 + (off * off * (3 - 2 * off) - 1) * this.foot;
+    // Fog thins by halves: from nothing to be seen, to a little haze
+    const haze = 0.8 * Math.pow(320, lost);
+    const weather = loose || !arriving ? 0 : weatherAt(stop);
+    // Before that it is all fog
+    const parent = loose
+      ? abroad && haze < 70
+      : arriving && outside > 0 && weather < 1;
     let level: Level = parent
       ? {
           from: outward(pose),
           scale: 1 / MODEL.scale,
-          murk: fog + 260 * weather,
+          murk: loose ? haze : fog + 260 * weather,
           wild: 0,
           seen: 1,
           inside: 0,
@@ -629,8 +1038,8 @@ export class Renderer {
       : {
           from: pose,
           scale: 1,
-          murk: arriving ? 0 : fog,
-          wild: weather,
+          murk: arriving || loose ? 0 : fog,
+          wild: loose ? 1 : weather,
           seen: 1,
           inside: without(pose) ? 1 : 0,
         };
@@ -638,16 +1047,29 @@ export class Renderer {
     // As deep as there is anything to see
     for (let i = 0; i < 4; i++) {
       levels.push(level);
-      const distance = MODEL.z - level.from.z;
-      const pixels = ((3 * focal(height > width)) / distance) * height;
+      const distance = Math.abs(MODEL.z - level.from.z);
+      const pixels = ((3 * lens) / distance) * height;
       if (distance > 0 && pixels < 2) break;
-      level = modelIn(level, parent && i === 0 ? weather : 0);
+      if (shut(level.from)) break;
+      level = modelIn(level, parent && i === 0 ? (loose ? 1 : weather) : 0);
+      // That is where they are, and they know whether it is outside
+      if (parent && loose && i === 0)
+        level = { ...level, from: pose, seen: 1, inside: 1 };
     }
     // The room around the model is behind it
     const order = parent ? [...levels.slice(1), ...levels.slice(0, 1)] : levels;
     gl.enable(gl.STENCIL_TEST);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
     order.forEach((each) => {
+      const beyond = parent && each === levels[0];
+      if (beyond && abroad) {
+        // What is at their feet out there is as near as anything
+        spread(false);
+        enter(each);
+        gl.stencilFunc(gl.EQUAL, 0, 0xff);
+        draw("stand", KIND.stand);
+      }
+      spread(beyond);
       enter(each);
       room(each);
     });
@@ -656,47 +1078,83 @@ export class Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     levels.reverse().forEach((each) => {
+      spread(false);
       enter(each);
       gl.stencilFunc(gl.LEQUAL, each.inside, 0xff);
+      if (shut(each.from)) return;
       doors(each.from, "leafGlass", "doorGlass", KIND.pane);
       draw("vitrine", KIND.vitrine);
-      for (let i = CASES - 1; i >= 0; i--) {
-        if (caseZ(i) > each.from.z) draw("glass", KIND.glass, [0, 0, caseZ(i)]);
+      spread(parent && each === order[order.length - 1]);
+      enter(each);
+      // The furthest first
+      if (metre(nearest(each.from)) < 1) return;
+      for (let k = 0; k < CASES; k++) {
+        const i = cos > 0 ? CASES - 1 - k : k;
+        if (seen(i, each.from)) draw("glass", KIND.glass, [0, 0, caseZ(i)]);
       }
     });
+    gl.depthRange(0, 1);
     gl.depthMask(true);
     gl.disable(gl.STENCIL_TEST);
     gl.bindVertexArray(null);
   }
 
+  // Whether it is drawing fewer pixels than there are
+  get coarse() {
+    return this.scale < 1 || this.samples < FINE;
+  }
+  // Whether this machine has no hope of drawing it
+  private late = 0;
+  get struggling() {
+    return this.late > 2500;
+  }
   private adapt(dt: number) {
-    if (dt <= 0 || dt > 200) return this.scale;
+    if (dt <= 0 || dt > 700) return this.scale;
+    // As little as it can be, and still less than twenty pictures a second
+    const least = this.samples < FINE && this.scale <= this.floor;
+    this.late = least && this.pace > 50 ? this.late + dt : 0;
     // One long frame is a hiccup, not a slow machine
-    this.pace += (Math.min(dt, 34) - this.pace) * 0.06;
-    if (++this.settling < 45) return this.scale;
+    const most = this.pace > 45 ? 400 : 70;
+    this.pace += (Math.min(dt, most) - this.pace) * 0.1;
+    this.settling += dt;
+    // Sixteen pictures, or on a very slow machine as many as there are in a second
+    const few = ++this.frames < 16 && this.settling < 1000;
+    if (few || this.settling < 450) return this.scale;
+    const again = () => {
+      this.settling = this.frames = 0;
+    };
     if (this.slowPace) {
       // Fewer pixels, same pace: the display is slow, not the GPU. Undo it,
-      // and never ask again.
-      if (this.pace > this.slowPace * 0.93) {
-        this.scale = 1;
-        this.floor = 1;
+      // and never ask again. No display is slower than this.
+      if (this.pace > this.slowPace * 0.97 && this.pace < 45) {
+        this.scale = this.floor = 1;
+        this.samples = FINE;
       }
       this.slowPace = 0;
-      this.settling = 0;
-    } else if (this.pace > 19.5 && this.scale > this.floor) {
+      again();
+    } else if (this.pace > SLOW && this.floor < 1 && this.samples === FINE) {
+      // Edges a little less smooth cost a lot less, and nobody sees it moving
       this.slowPace = this.pace;
-      this.scale = Math.max(this.scale * 0.86, this.floor);
-      this.settling = 0;
+      this.samples = 2;
+      if (this.pace > 26) this.scale = Math.max(0.8, this.floor);
+      again();
+    } else if (this.pace > SLOW && this.scale > this.floor) {
+      // As many pixels as it has time for, at once
+      this.slowPace = this.pace;
+      const by = Math.sqrt(16 / this.pace);
+      const to = this.scale * Math.min(Math.max(by, 0.6), 0.88);
+      this.scale = Math.max(to, this.floor);
+      again();
     } else if (
       this.scale < 1 &&
       this.pace < 17.5 &&
-      this.settling > 120 &&
-      this.tries < 3
+      this.settling > 2000 &&
+      this.tries < 2
     ) {
       // Whatever else the machine was busy with is over
       this.scale = Math.min(this.scale / 0.86, 1);
       this.tries++;
-      this.settling = 0;
+      again();
     }
     return this.scale;
   }
@@ -723,19 +1181,25 @@ export class Renderer {
   }
 
   private shape(
-    mesh: { data: number[] },
+    mesh: { data: number[] | Float32Array },
     places?: number[],
-    index?: number[]
+    index?: Uint32Array
   ): Shape {
     const { gl } = this;
     const vao = gl.createVertexArray() as WebGLVertexArrayObject;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.data), gl.STATIC_DRAW);
-    for (const i of [0, 1]) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
-    }
+    const data =
+      mesh.data instanceof Float32Array
+        ? mesh.data
+        : new Float32Array(mesh.data);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    // The large models come packed
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, index ? 16 : 24, 0);
+    if (index) gl.vertexAttribPointer(1, 4, gl.BYTE, true, 16, 12);
+    else gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
     if (places) {
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(places), gl.STATIC_DRAW);
@@ -745,77 +1209,106 @@ export class Renderer {
     }
     if (index) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(
-        gl.ELEMENT_ARRAY_BUFFER,
-        new Uint32Array(index),
-        gl.STATIC_DRAW
-      );
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     }
     gl.bindVertexArray(null);
     return {
       vao,
-      vertices: mesh.data.length / 6,
+      vertices: mesh.data.length / (index ? 4 : 6),
       instances: places ? places.length / 3 : 0,
     };
   }
 
-  private allocate(scale: number) {
-    const { gl, canvas } = this;
-    this.picture?.dispose();
+  // One for standing still and one for moving, if that is smaller. Both are kept:
+  // making them anew at every step and every stop is what makes a walk stutter.
+  private sized(scale: number) {
+    const { canvas, samples } = this;
     const width = Math.round(canvas.width * scale);
     const height = Math.round(canvas.height * scale);
-    const samples = Math.min(gl.getParameter(gl.MAX_SAMPLES) as number, 4);
+    const at = scale === 1 ? 0 : 1;
+    const had = this.pictures[at];
+    if (
+      had?.width === width &&
+      had.height === height &&
+      had.samples === samples
+    )
+      return had;
+    had?.dispose();
+    if (at === 0) this.unpolish();
+    return (this.pictures[at] = this.allocate(width, height, samples));
+  }
+  private forget() {
+    this.pictures.forEach((picture) => picture.dispose());
+    this.pictures = [];
+    this.last = null;
+    this.unpolish();
+  }
+  private unpolish() {
+    this.gl.deleteFramebuffer(this.better?.buffer ?? null);
+    this.gl.deleteTexture(this.better?.texture ?? null);
+    this.better = null;
+    this.looks = 0;
+  }
 
-    const attach = (
-      format: number,
-      slot: number,
-      w: number,
-      h: number,
-      n: number
-    ) => {
-      const store = gl.createRenderbuffer() as WebGLRenderbuffer;
-      gl.bindRenderbuffer(gl.RENDERBUFFER, store);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, format, w, h);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, slot, gl.RENDERBUFFER, store);
-      return store;
-    };
-
+  private onto(texture: WebGLTexture) {
+    const { gl } = this;
     const buffer = gl.createFramebuffer() as WebGLFramebuffer;
     gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
-    const stores = [
-      attach(gl.RGBA8, gl.COLOR_ATTACHMENT0, width, height, samples),
-      attach(
-        gl.DEPTH24_STENCIL8,
-        gl.DEPTH_STENCIL_ATTACHMENT,
-        width,
-        height,
-        samples
-      ),
-    ];
-    const resolved = gl.createFramebuffer() as WebGLFramebuffer;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resolved);
-    const sharp = gl.createTexture() as WebGLTexture;
-    gl.bindTexture(gl.TEXTURE_2D, sharp);
-    gl.texStorage2D(gl.TEXTURE_2D, 7, gl.RGBA8, width, height);
-    this.filter(gl.LINEAR_MIPMAP_LINEAR);
     gl.framebufferTexture2D(
       gl.FRAMEBUFFER,
       gl.COLOR_ATTACHMENT0,
       gl.TEXTURE_2D,
-      sharp,
+      texture,
       0
     );
-    this.sharp = sharp;
-    this.resolved = resolved;
-    this.picture = {
+    return buffer;
+  }
+
+  private allocate(width: number, height: number, smooth: number): Picture {
+    const { gl } = this;
+    const samples = Math.min(gl.getParameter(gl.MAX_SAMPLES) as number, smooth);
+    const buffer = gl.createFramebuffer() as WebGLFramebuffer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+    const stores = (
+      [
+        [gl.RGBA8, gl.COLOR_ATTACHMENT0],
+        [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT],
+      ] as const
+    ).map(([format, slot]) => {
+      const store = gl.createRenderbuffer() as WebGLRenderbuffer;
+      const kind = gl.RENDERBUFFER;
+      gl.bindRenderbuffer(kind, store);
+      gl.renderbufferStorageMultisample(kind, samples, format, width, height);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, slot, kind, store);
+      return store;
+    });
+    const texture = (levels: number, w: number, h: number, min: number) => {
+      const made = gl.createTexture() as WebGLTexture;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, made);
+      gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+      this.filter(min);
+      return made;
+    };
+    const sharp = texture(7, width, height, gl.LINEAR_MIPMAP_LINEAR);
+    const resolved = this.onto(sharp);
+    const low = Math.round((LOW * width) / height);
+    const softly = texture(1, low, LOW, gl.LINEAR);
+    const into = this.onto(softly);
+    return {
       buffer,
+      resolved,
+      sharp,
+      into,
+      softly,
+      low,
+      samples: smooth,
       width,
       height,
       dispose: () => {
         stores.forEach((store) => gl.deleteRenderbuffer(store));
-        gl.deleteFramebuffer(buffer);
-        gl.deleteFramebuffer(resolved);
-        gl.deleteTexture(sharp);
+        [buffer, resolved, into].forEach((each) => gl.deleteFramebuffer(each));
+        [sharp, softly].forEach((each) => gl.deleteTexture(each));
       },
     };
   }

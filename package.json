@@ -8,6 +8,7 @@
     "lint": "next lint",
     "start": "next start",
     "bake": "npx --yes tsx scripts/bake-light.ts",
+    "stills": "node scripts/render-stills.mjs",
     "resume": "node scripts/print-resume.mjs && npm run resume:previews",
     "resume:previews": "node scripts/render-resume-previews.mjs"
   },

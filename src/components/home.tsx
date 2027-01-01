@@ -4,26 +4,21 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ProjectCard, ProjectIndex } from "~/components";
+import Footprints from "~/components/Footprints";
 import { goTo } from "~/components/ProjectIndex";
+import { FLAT, SEND_ON, pick } from "~/components/view";
+import {
+  EMAIL,
+  GITHUB_URL,
+  LINKEDIN_URL,
+  OPEN_TO,
+  RESUME_URL,
+  SKILLS,
+  WHO,
+} from "~/data/about";
 import { projects } from "~/data/projects";
 import { LAST_STOP, stopOfCase } from "~/world/path";
 import World from "~/world/World";
-
-// Top floor first. Everything here is in the résumé or in one of the cases
-const SKILLS = [
-  ["Web apps", "TypeScript, React, Next.js"],
-  ["Mobile apps", "Kotlin, Swift, React Native"],
-  ["Servers", "Node.js, PostgreSQL, C#"],
-  ["Machine learning", "Python, Polars, LightGBM"],
-] as const;
-
-const EMAIL = "edmundlzen@gmail.com";
-const GITHUB_URL = "https://github.com/edmundlzen";
-const LINKEDIN_URL = "https://www.linkedin.com/in/edmundlzen";
-
-// The fancy build (/resume/Edmund_Resume_old.pdf) still exists in public/ but is
-// intentionally not linked anywhere for now.
-const RESUME_URL = "/resume/Edmund_Resume_Simple.pdf";
 
 const QUIET = "py-2 hover:underline hover:underline-offset-4";
 
@@ -68,11 +63,20 @@ function Nav({ again }: { again?: boolean }) {
       >
         Contact
       </a>
+      <Link
+        href={FLAT}
+        prefetch={false}
+        onClick={() => pick("2d")}
+        aria-label="2D version"
+        className={QUIET}
+      >
+        2D<span className="max-md:hidden"> version</span>
+      </Link>
     </nav>
   );
 }
 
-// Hangs from the top of the page. One pull and the only lights left are the
+// Hangs from the top of the page, on a phone between two of the links there. One pull and the only lights left are the
 // ones somebody forgot in the cases.
 function LightCord() {
   const [on, setOn] = useState(true);
@@ -85,7 +89,7 @@ function LightCord() {
         setOn(!on);
         window.dispatchEvent(new CustomEvent("lights", { detail: !on }));
       }}
-      className="cord group fixed left-1/2 top-14 z-20 flex h-14 w-11 -translate-x-1/2 justify-center md:left-0 md:translate-x-0"
+      className="cord group fixed left-[calc(37.5%+28px)] top-14 z-20 flex h-14 w-11 -translate-x-1/2 justify-center md:left-0 md:translate-x-0"
     >
       <span className="absolute -top-20 flex h-[7.5rem] flex-col items-center transition-transform duration-300 ease-out group-hover:translate-y-1 group-active:translate-y-3 group-active:duration-75">
         <span className="w-px flex-1 bg-graphite" />
@@ -112,8 +116,7 @@ function Hero({ again }: { again?: boolean }) {
           Edmund Lim
         </h1>
         <p className="max-w-md text-xl leading-snug text-graphite [text-wrap:balance] md:text-right">
-          Full-stack developer from Johor, Malaysia. Building stuff since 2020,
-          usually as the only dev. Currently studying computer science.
+          {WHO}
         </p>
       </div>
     </section>
@@ -191,8 +194,7 @@ function Contact() {
           {EMAIL}
         </a>
         <p className="mt-1 max-w-xl text-xl leading-snug text-graphite">
-          Open to part-time and contract work, and an internship over the
-          semester break. Johor (GMT+8), or remote.
+          {OPEN_TO}
         </p>
         <p className="mt-1 flex flex-wrap gap-x-6 text-xl text-graphite">
           <OutLink href={RESUME_URL}>Résumé</OutLink>
@@ -228,12 +230,14 @@ const Home: NextPage = () => {
           content="Edmund Lim, full-stack developer in Johor, Malaysia. Shipping web, mobile and backend since 2020, usually as the only developer."
         />
         <meta name="theme-color" content="#F6F8F9" />
+        <script dangerouslySetInnerHTML={{ __html: SEND_ON }} />
       </Head>
       <main className="place relative font-body">
         <World />
         <Nav />
         <LightCord />
         <ProjectIndex />
+        <Footprints />
         <Hero />
         {/* Nothing to read here: the car park, and the walk in */}
         <div data-stop="1" className="h-screen" />

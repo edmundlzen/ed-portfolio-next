@@ -2,8 +2,10 @@ import { type GetStaticPaths, type GetStaticProps, type NextPage } from "next";
 import Head from "next/head";
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { projects } from "~/data/projects";
 import { useOver } from "~/components/Stage";
+import { FLAT, isFlat } from "~/components/view";
 import { studies, type Chapter, type Study } from "~/data/studies";
 import Causeway from "~/figures/Causeway";
 import Light from "~/figures/Light";
@@ -59,6 +61,11 @@ interface Props {
 const StudyPage: NextPage<Props> = ({ study, role, next }) => {
   const { title, lead, link, image, chapters } = study;
   const over = useOver();
+  // Back to whichever homepage they came from
+  const [home, setHome] = useState("/");
+  useEffect(() => {
+    if (!over && isFlat()) setHome(`${FLAT}#${study.slug}`);
+  }, [over, study.slug]);
   const tall = image.height > image.width;
   const big = "inline-block py-2 font-carved text-3xl hover:underline";
   return (
@@ -70,7 +77,7 @@ const StudyPage: NextPage<Props> = ({ study, role, next }) => {
       </Head>
       <main className="place relative pb-16 font-body text-graphite">
         <nav className={`${COLUMN} flex justify-between py-5 text-lg md:py-7`}>
-          <Link href="/" scroll={!over} className={QUIET}>
+          <Link href={home} scroll={!over} className={QUIET}>
             Back
           </Link>
           {link && (
@@ -124,7 +131,7 @@ const StudyPage: NextPage<Props> = ({ study, role, next }) => {
           </div>
           <div className="mt-14 flex flex-col items-start justify-between gap-x-12 gap-y-2 md:flex-row">
             <Link
-              href="/"
+              href={home}
               scroll={!over}
               className={`${big} hover:decoration-1 hover:underline-offset-8`}
             >

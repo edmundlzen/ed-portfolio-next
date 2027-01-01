@@ -2,7 +2,8 @@
 // The light in one glass case. See bake-light.ts.
 import { parentPort, workerData } from "node:worker_threads";
 
-const { data, index, behind, lamps, quality, lit, board, flat } = workerData;
+const { data, index, behind, lamps, quality, lit, board, flat, raised } =
+  workerData;
 const { shared, part, crew } = workerData;
 const vertices = data.length / 6;
 const own = index.length / 3;
@@ -188,26 +189,32 @@ const suns = (() => {
     );
   });
 })();
-const bulbs = lamps.map(({ at, power }) => ({
+const bulbs = lamps.map(({ at, power, size = 0.012, toward, spread }) => ({
   at,
   power,
+  toward: toward && unit(toward),
+  spread: Math.cos(spread ?? 0),
   from: Array.from({ length: quality.lamp }, (_, k) => {
     const y = 1 - (2 * (k + 0.5)) / quality.lamp;
     const r = Math.sqrt(1 - y * y);
     return [Math.cos(k * golden) * r, y, Math.sin(k * golden) * r].map(
-      (c, a) => at[a] + c * 0.012
+      (c, a) => at[a] + c * size
     );
   }),
 }));
 // The same directions for everybody, so that what error there is is smooth
-const around = Array.from({ length: quality.sky }, (_, k) => {
-  const r = Math.sqrt((k + 0.5) / quality.sky);
-  return [
-    Math.cos(k * golden) * r,
-    Math.sin(k * golden) * r,
-    Math.sqrt(1 - r * r),
-  ];
-});
+const spray = (many) =>
+  Array.from({ length: many }, (_, k) => {
+    const r = Math.sqrt((k + 0.5) / many);
+    return [
+      Math.cos(k * golden) * r,
+      Math.sin(k * golden) * r,
+      Math.sqrt(1 - r * r),
+    ];
+  });
+const around = spray(quality.sky);
+// What is only on its way somewhere else can be rougher
+const rough = spray(Math.min(quality.sky, 128));
 
 const texels = lit.w * lit.h;
 const all = vertices + texels;
@@ -225,7 +232,10 @@ for (let k = 0; k < texels; k++) {
   const x = (((k % lit.w) + 0.5) / lit.w - 0.5) * 2 * lit.x;
   const z = lit.z0 + ((Math.floor(k / lit.w) + 0.5) / lit.h) * deep;
   const on = flat || (Math.abs(x) < 1.13 && z > -0.5 && z < -0.045);
-  P.set([x, on ? 0 : -board, z], (vertices + k) * 3);
+  const up = raised.find(
+    ({ from, to }) => x > from[0] && x < to[0] && z > from[2] && z < to[2]
+  );
+  P.set([x, up ? up.from[1] : on ? 0 : -board, z], (vertices + k) * 3);
   N.set([0, 1, 0], (vertices + k) * 3);
 }
 
@@ -234,6 +244,56 @@ let from = new Float32Array(shared.from);
 let next = new Float32Array(shared.next);
 const buried = new Uint8Array(shared.buried);
 const OFF = 0.0007;
+
+// What glows is small, and rays sent everywhere hit it by luck, which shows as
+// stains. So some are sent straight at it instead.
+const shades = [];
+if (!flat) {
+  const glowing = [];
+  let area = 0;
+  for (let t = 0; t < own; t++) {
+    if (stuff[t] !== 2) continue;
+    const [u, v] = [
+      T.subarray(t * 9 + 3, t * 9 + 6),
+      T.subarray(t * 9 + 6, t * 9 + 9),
+    ];
+    area +=
+      Math.hypot(
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0]
+      ) / 2;
+    glowing.push([area, t]);
+  }
+  for (let k = 0; k < (area ? quality.glow : 0); k++) {
+    const t = glowing.find(
+      ([to]) => to >= ((k + 0.5) / quality.glow) * area
+    )[1];
+    let [a, b] = [(k * 0.7548777) % 1, (k * 0.5698403) % 1];
+    if (a + b > 1) [a, b] = [1 - a, 1 - b];
+    const m = index[t * 3] * 6;
+    shades.push({
+      at: [0, 1, 2].map(
+        (c) => T[t * 9 + c] + T[t * 9 + 3 + c] * a + T[t * 9 + 6 + c] * b
+      ),
+      n: unit([data[m + 3], data[m + 4], data[m + 5]]),
+      size: area / quality.glow,
+    });
+  }
+}
+function glow(x, y, z, nx, ny, nz) {
+  let sum = 0;
+  for (const { at, n, size } of shades) {
+    const [dx, dy, dz] = [at[0] - x, at[1] - y, at[2] - z];
+    const far = Math.hypot(dx, dy, dz);
+    const c = (nx * dx + ny * dy + nz * dz) / far;
+    const d = -(n[0] * dx + n[1] * dy + n[2] * dz) / far;
+    if (c <= 0 || d <= 0) continue;
+    if (trace(x, y, z, dx / far, dy / far, dz / far, far - 1e-4, false) < 0)
+      sum += (c * d * size) / (Math.PI * far * far + size);
+  }
+  return Math.min(sum, 1) * 0.9;
+}
 
 function straight(i) {
   const [nx, ny, nz] = N.subarray(i * 3, i * 3 + 3);
@@ -246,10 +306,22 @@ function straight(i) {
     if (c > 0 && trace(x, y, z, d[0], d[1], d[2], 9, true) < 0) day += c;
   }
   let night = 0;
-  for (const { at, power, from } of bulbs) {
+  for (const { at, power, from, toward, spread } of bulbs) {
     // Too far to matter
     const gone = Math.hypot(at[0] - x, at[1] - y, at[2] - z);
-    if (lamps.length > 1 && gone > 0.55) continue;
+    if (flat && gone > 0.55) continue;
+    // Nor in the way of a beam
+    let beam = 1;
+    if (toward) {
+      const along =
+        ((x - at[0]) * toward[0] +
+          (y - at[1]) * toward[1] +
+          (z - at[2]) * toward[2]) /
+        gone;
+      beam = Math.min(Math.max((along - spread) / (1 - spread) / 0.8, 0), 1);
+      beam *= beam * (3 - 2 * beam);
+      if (!beam) continue;
+    }
     let sum = 0;
     for (const l of from) {
       const dx = l[0] - x,
@@ -260,13 +332,13 @@ function straight(i) {
       if (c > 0 && trace(x, y, z, dx / far, dy / far, dz / far, far, true) < 0)
         sum += (c * 0.02) / (far * far + 0.004);
     }
-    night += (sum * power) / from.length;
+    night += (sum * power * beam) / from.length;
   }
   direct[i * 2] = (day / suns.length) * SUN_POWER;
-  direct[i * 2 + 1] = night;
+  direct[i * 2 + 1] = night + glow(x, y, z, nx, ny, nz);
 }
 
-function gather(i, last) {
+function gather(i, last, around) {
   const n = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]];
   const [u, v] = frame(n);
   const x = P[i * 3] + n[0] * OFF,
@@ -284,7 +356,7 @@ function gather(i, last) {
       if (dx * data[m + 3] + dy * data[m + 4] + dz * data[m + 5] > 0) within++;
     }
     if (t < 0) day += air(dy, dz);
-    else if (stuff[t] === 2) night += 0.9;
+    else if (stuff[t] === 2) night += flat ? 0.9 : 0;
     else if (stuff[t] === 4) day += ALBEDO[4] * 0.62;
     else {
       let e0, e1;
@@ -333,7 +405,8 @@ function meet() {
 for (let i = part; i < all; i += crew) straight(i);
 meet();
 for (let k = 0; k <= quality.bounces; k++) {
-  for (let i = part; i < all; i += crew) gather(i, from);
+  for (let i = part; i < all; i += crew)
+    gather(i, from, k < quality.bounces ? rough : around);
   meet();
   [from, next] = [next, from];
 }
@@ -372,10 +445,12 @@ if (!part && from.some((e) => !Number.isFinite(e)))
 
 const write = (at, many) => {
   const out = new Uint8Array(many * 2);
-  for (let k = 0; k < out.length; k++)
-    out[k] = Math.round(
-      Math.sqrt(Math.min(from[at * 2 + k] / lit.most, 1)) * 255
-    );
+  // The day as its square root, and the lamps, which are mostly dark, as their cube
+  // root: that leaves more shades for the faint ones
+  for (let k = 0; k < out.length; k++) {
+    const e = Math.min(from[at * 2 + k] / lit.most, 1);
+    out[k] = Math.round((k % 2 ? Math.cbrt(e) : Math.sqrt(e)) * 255);
+  }
   return out;
 };
 parentPort.postMessage(

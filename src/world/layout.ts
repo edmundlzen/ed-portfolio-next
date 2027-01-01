@@ -33,6 +33,8 @@ export const BUILDING = {
 export const DOORWAY = { half: 3, h: 3.9 };
 // Two doors in it, all glass and as high as it is, with glass on either side
 export const DOOR = { hinge: 1.5, h: 3.82, z: 14.7 };
+// Where outside ends and the room begins
+export const THRESHOLD = BUILDING.front + 0.05;
 // What is built around it: half the width outside, how thick, and the height
 // inside and out
 export const CANOPY = { x: 3.42, wall: 0.38, y: 3.93, top: 4.36, deep: 2.4 };
@@ -162,6 +164,17 @@ export function screenOf(i: number, aspect: number): Screen {
 
 // Focal length, relative to the height of the picture
 export const focal = (tall: boolean) => (tall ? 0.95 : 1.35);
+// On foot (1) the eye takes in more of the room than on the path (0), and the head
+// really tilts, where on the path the lens shifts instead
+export const ZOOM = 2.8;
+export const lensFor = (tall: boolean, foot: number, zoom = 0) =>
+  (focal(tall) + ((tall ? 0.75 : 0.88) - focal(tall)) * foot) *
+  Math.pow(ZOOM, zoom);
+export const tiltOf = (pitch: number, foot: number) => ({
+  sin: Math.sin(pitch * foot),
+  cos: Math.cos(pitch * foot),
+  shift: Math.tan(pitch * (1 - foot)),
+});
 
 // How much is left of something seen through this many metres of air.
 // murk: 0 the clear air inside, 1 the fog outside. The shader has the same sum.
@@ -187,3 +200,6 @@ export const LIT = {
   h: 252,
   most: 1.7,
 } as const; // and no brighter than most
+
+// What a thing is made of, in the models: the length of its normals says it
+export const STUFF = { ink: 0.3, plaster: 1, glow: 3, ground: 6 } as const;
