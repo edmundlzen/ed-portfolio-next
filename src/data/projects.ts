@@ -105,7 +105,10 @@ export const projects: Project[] = [
         alt: "The chords of a passage, named above the score",
       },
     ],
-    links: [{ label: "How it works", href: "/woodshed" }],
+    links: [
+      { label: "How it works", href: "/woodshed" },
+      { label: "Source", href: "https://github.com/edmundlzen/woodshed" },
+    ],
   },
   {
     slug: "trading-research",
