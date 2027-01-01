@@ -21,6 +21,8 @@ const picture = (src: string) =>
     image.src = src;
   });
 
+const only = new URLSearchParams(location.search).get("only");
+
 async function main() {
   size(720, 720);
   const canvas = document.createElement("canvas");
@@ -39,6 +41,7 @@ async function main() {
   room.hide(["sign"]);
 
   const take = async (name: string, pose: Pose, stop: number) => {
+    if (only && only !== name) return;
     room.draw(pose, stop, null, 0);
     while (room.polish()) await wait(0);
     room.draw(pose, stop, null, 0);
@@ -59,8 +62,9 @@ async function main() {
       stopOfCase(i) + 0.5
     );
   }
-  size(1000, 500);
-  room.resize();
+  // As large as it is ever shown, which is more than the site itself would draw
+  size(1920, 960);
+  room.resize(3840 * 1920);
   await take("building", poseAt(0, false), 0);
   await fetch("/done", { method: "POST", body: String(LAST_STOP + more) });
 }

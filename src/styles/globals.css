@@ -224,31 +224,19 @@ html:has(.place) {
 
 /* The marks along the edge, and their names. The names are always there, so that
    they can leave as gently as they come: nearest to where you are first. */
-@property --lens {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
 .index {
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --at: 0; /* where the walk is, and where the hand is, in places */
+  /* Where the walk is, where the hand is, in places, and how much the names mind it.
+     ProjectIndex.tsx moves these every frame: what is made of them has no transition */
+  --at: 0;
   --hand: 0;
-  --lens: 0; /* how much the names mind the hand */
+  --lens: 0;
   touch-action: none;
   user-select: none;
   cursor: grab;
-  transition: --lens 300ms ease-out;
-}
-
-@media (hover: hover) {
-  .index[data-open]:hover {
-    --lens: 1;
-  }
 }
 
 .index[data-held] {
-  --lens: 1;
   cursor: grabbing;
 }
 
@@ -256,16 +244,16 @@ html:has(.place) {
   cursor: inherit;
 }
 
+/* Round at the top as well as at the ends, so that nothing turns a corner as they
+   go by */
 .index li {
-  --here: max(
-    0,
-    1 - max(var(--at) - var(--i), var(--i) - var(--at)) / 2.6,
-    1 - max(var(--at) - var(--again), var(--again) - var(--at)) / 2.6
-  );
-  --close: calc(
-    var(--lens) *
-      max(0, 1 - max(var(--hand) - var(--i), var(--i) - var(--hand)) / 2.4)
-  );
+  --a: calc(var(--at) - var(--i));
+  --b: calc(var(--at) - var(--again));
+  --c: calc(var(--hand) - var(--i));
+  --on: max(0, 1 - var(--a) * var(--a) / 6.8, 1 - var(--b) * var(--b) / 6.8);
+  --by: max(0, 1 - var(--c) * var(--c) / 5.8);
+  --here: calc(var(--on) * var(--on));
+  --close: calc(var(--lens) * var(--by) * var(--by));
 }
 
 .index::before,
@@ -327,39 +315,42 @@ html:has(.place) {
   height: 1px;
   opacity: calc(0.4 + 0.6 * var(--here));
   transform: scale(
-    calc(1 + 2 * var(--here) * var(--here) + 0.5 * var(--close)),
-    calc(1 + var(--here) * var(--here) * var(--here))
+    calc(1 + 2 * var(--here) * var(--here) * var(--here) + 0.5 * var(--close)),
+    calc(1 + var(--here) * var(--here) * var(--here) * var(--here))
   );
   transform-origin: right;
   transition: background-color 500ms;
 }
 
+/* Coming out and going back in, which is for the browser to time */
 .place .index-name {
   opacity: 0;
   visibility: hidden;
-  transform: translateX(0.75rem) scale(0.92);
-  transform-origin: right;
+  transform: translateX(0.75rem);
   margin-right: 1rem;
   transition: opacity 220ms ease-out, transform 300ms ease-out,
-    visibility 0s 300ms, color 500ms;
+    visibility 0s 300ms;
 }
 
 .place .index[data-open] .index-name {
-  opacity: calc(
-    0.5 + 0.5 * max(var(--close), var(--here) * var(--here) * var(--here))
-  );
+  opacity: 1;
   visibility: visible;
-  transform: scale(calc(0.92 + 0.2 * var(--close) * var(--close)));
-  transition: opacity 350ms ease-out calc(var(--far) * 16ms),
-    transform 550ms var(--ease) calc(var(--far) * 16ms), visibility 0s,
-    color 500ms;
+  transform: none;
+  transition: opacity 320ms ease-out calc(var(--far) * 14ms),
+    transform 520ms var(--ease) calc(var(--far) * 14ms), visibility 0s;
 }
 
-/* Once they are out they keep up with the hand */
-.place .index[data-open]:hover .index-name,
-.place .index[data-held] .index-name {
-  transition-duration: 180ms, 180ms, 0s, 500ms;
-  transition-delay: calc((1 - var(--lens)) * var(--far) * 16ms);
+/* Keeping up with the hand. They grow from the line they are written on, or the
+   letters would hop from one row of pixels to the next. */
+.index-word {
+  opacity: calc(
+    0.5 + 0.5 *
+      max(var(--close), var(--here) * var(--here) * var(--here) * var(--here))
+  );
+  transform: scale(
+    calc(0.92 + 0.2 * var(--close) * var(--close) * var(--close))
+  );
+  transform-origin: right 80%;
 }
 
 /* Going a long way: out, and in again near the end of it */
@@ -427,7 +418,7 @@ html:has(.place) {
 }
 
 .place .index {
-  transition: --lens 300ms ease-out, opacity 400ms ease-out;
+  transition: opacity 400ms ease-out;
 }
 
 .place[data-loose] .index {

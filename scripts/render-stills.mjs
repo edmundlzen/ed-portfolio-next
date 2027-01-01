@@ -3,6 +3,8 @@
 //
 //   npm run stills
 //
+// or one of them alone, by its name: npm run stills building
+//
 // Needs Google Chrome; set CHROME if it lives somewhere else.
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync } from "node:fs";
@@ -37,6 +39,11 @@ const SIZES = [
   ["", 1440],
   ["-small", 720],
 ];
+// This one fills the top of the page, on any screen
+/** @type {[string, number][]} */
+const WIDE = [...SIZES, ["-large", 2560], ["-huge", 3840]];
+// One name after the script's, to take only that picture
+const only = process.argv[2] ?? "";
 /** @type {import("node:child_process").ChildProcess | undefined} */
 let browser;
 /** @param {number} code */
@@ -59,7 +66,7 @@ const server = createServer((request, response) => {
         return stop(1);
       }
       if (name === "done") return stop(0);
-      for (const [suffix, width] of SIZES)
+      for (const [suffix, width] of name === "building" ? WIDE : SIZES)
         await sharp(body)
           .resize(width)
           .webp({ quality: 82, effort: 6, smartSubsample: true })
@@ -95,7 +102,7 @@ server.listen(0, "127.0.0.1", () => {
       "--use-mock-keychain",
       "--ignore-gpu-blocklist",
       "--force-device-scale-factor=2",
-      `http://127.0.0.1:${at.port}/`,
+      `http://127.0.0.1:${at.port}/?only=${only}`,
     ],
     { stdio: "ignore" }
   );

@@ -361,13 +361,9 @@ export class Renderer {
     return (this.isReady = true);
   }
 
-  resize() {
+  resize(most = MAX_PIXELS) {
     const { innerWidth: w, innerHeight: h, devicePixelRatio } = window;
-    const dpr = Math.min(
-      devicePixelRatio || 1,
-      2,
-      Math.sqrt(MAX_PIXELS / (w * h))
-    );
+    const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h)));
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.forget();

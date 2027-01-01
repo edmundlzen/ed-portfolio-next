@@ -24,6 +24,10 @@ const SORRY: Record<Why, string> = {
   weak: "This is the 2D version, which is lighter to load.",
 };
 
+// On a large screen the building fills the header, whatever is cut off at the sides, so
+// it is twice as wide as that is tall
+const ACROSS = "(min-width: 768px) max(100vw, min(200vh, 112rem)), 100vw";
+
 // Pictures of the room (npm run stills)
 function Still({
   name,
@@ -37,12 +41,17 @@ function Still({
   first?: boolean;
 }) {
   return (
-    // Already small, in the two sizes there are
+    // Already small, in the sizes there are
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={`/flat/${name}-small.webp`}
-      srcSet={`/flat/${name}-small.webp 720w, /flat/${name}.webp 1440w`}
-      sizes={wide ? "100vw" : "(min-width: 768px) 32rem, 100vw"}
+      srcSet={
+        `/flat/${name}-small.webp 720w, /flat/${name}.webp 1440w` +
+        (wide
+          ? `, /flat/${name}-large.webp 2560w, /flat/${name}-huge.webp 3840w`
+          : "")
+      }
+      sizes={wide ? ACROSS : "(min-width: 768px) 32rem, 100vw"}
       width={wide ? 1440 : 720}
       height={720}
       alt={alt}
@@ -96,7 +105,13 @@ function Case({ project, flipped }: { project: Project; flipped: boolean }) {
           <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-lg">
             {links.map(({ label, href }) =>
               href.startsWith("/") ? (
-                <Link key={href} href={href} prefetch={false} className="key">
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={false}
+                  scroll={false}
+                  className="key"
+                >
                   {label}
                 </Link>
               ) : (

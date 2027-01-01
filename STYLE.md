@@ -50,7 +50,7 @@ up to it, fall in, and you are back at the start.
 - **Text is short and factual.** Facts come from the résumé, minus what Edmund has asked to leave out.
 - **A project with more to say gets its own page** (`src/pages/[slug].tsx`, written in
   `src/data/studies.ts`), opened from a solid "How it works" button. It fades in over the
-  room (`Stage.tsx`), and Back finds the room exactly where it was.
+  room, or over the 2D page (`Stage.tsx`), and Back finds either exactly where it was.
 - **Show it, then say it.** Each page has something to try (`src/figures`) that really does
   what the project does, and its diagrams are the drawings from the signs. Here people are
   allowed: one plain figure, standing, reading or glad. Things move when someone asks.
@@ -111,7 +111,9 @@ up to it, fall in, and you are back at the start.
   is quiet and clean: soft soles, low and rounded, that the hall barely carries, a soft crunch in the
   snow, and one chord so low and still that it is only noticed when it stops.
 - **The marks at the right edge** are the walk in short, and open into names. A long way
-  is a cut, and then the last few steps (`goto` in `World.tsx`).
+  is a cut, and then the last few steps (`goto` in `World.tsx`). The marks are never cut:
+  the longest one glides to where you are going. Everything that follows the walk or the
+  hand there is moved by `follow` in `ProjectIndex.tsx`, and never by a CSS transition too.
 - **Type:** `font-carved` (Marcellus) for headings, `font-body` (Alegreya
   Sans) for the rest.
 - **Words:** as few as possible. They never scroll: they hold still on the screen, come
@@ -136,6 +138,7 @@ up to it, fall in, and you are back at the start.
 | `roam.ts` | Walking about freely, and what there is to bump into. |
 | `sound.ts` | The steps, the hall they ring in, and its air. |
 | `noise.ts` | What those are made of. Worked out in a worker, not recorded. |
+| `spring.ts` | How anything with weight moves. |
 | `World.tsx` | Scroll to camera, and the loop. |
 
 **Fast on anything.** Each material has its own small program, cut from the one source in

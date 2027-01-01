@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { spring } from "./spring";
 import {
   AFOOT,
   LAST_STOP,
@@ -50,22 +51,6 @@ const pageEnd = () =>
   document.documentElement.scrollHeight - window.innerHeight;
 const jump = (top: number) =>
   window.scrollTo({ top, behavior: "instant" as ScrollBehavior });
-
-// Moves like something with weight: it gathers speed, and comes to rest without
-// overshooting. Returns where it is and how fast it is going after this step.
-function spring(
-  at: number,
-  speed: number,
-  goal: number,
-  firmness: number,
-  ms: number
-): [number, number] {
-  const dt = ms / 1000;
-  const off = at - goal;
-  const pull = (speed + firmness * off) * dt;
-  const fade = Math.exp(-firmness * dt);
-  return [goal + (off + pull) * fade, (speed - firmness * pull) * fade];
-}
 
 // Whether there is nothing at all in a picture
 function isEmpty(picture: ImageBitmap) {
@@ -175,7 +160,6 @@ export default function World() {
       const label = !!element.closest("article, #contact");
       return { element, from, to, label, opacity: -1 };
     });
-    const rail = place?.querySelector<HTMLElement>(".index");
     const shown: (Element | null)[] = [];
     const titles: (string | undefined)[] = []; // which picture that is
 
@@ -1138,7 +1122,7 @@ export default function World() {
       } else if (polishing && renderer) polishing = renderer.polish();
       mark();
       // The list at the side follows along
-      rail?.style.setProperty("--at", placeAt(stop).toFixed(3));
+      window.dispatchEvent(new CustomEvent("along", { detail: placeAt(stop) }));
       if (!resting || playing || turning || polishing) wake();
       else last = 0;
     }

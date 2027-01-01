@@ -8,22 +8,25 @@ import {
   useRef,
   useState,
 } from "react";
+import { FLAT } from "~/components/view";
 
 type Page = NextComponentType<NextPageContext, unknown, object>;
 type Sheet = { Page: Page; props: object; path: string };
 
 const AWAY = 240; // ms, the same as .sheet[data-leaving]
 
-const Over = createContext(false);
-// Whether this page is lying over the room, and not a page of its own
+const Over = createContext<string | null>(null);
+// The homepage this page is lying over, if it is not a page of its own
 export const useOver = () => useContext(Over);
 
 const useBeforePaint =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-// The room stays where it is while something is read on top of it, so going back
-// is only a matter of taking the page away. Opened from a link somewhere else, a
-// page is just a page.
+const HOMES = ["/", FLAT];
+
+// The room, or the 2D page, stays where it is while something is read on top of it,
+// so going back is only a matter of taking the page away. Opened from a link
+// somewhere else, a page is just a page.
 export default function Stage({
   Component,
   pageProps,
@@ -37,9 +40,12 @@ export default function Stage({
   const sheet = useRef<Sheet | null>(null);
   const [, redraw] = useState(0);
 
-  const home = pathname === "/";
-  if (home) room.current = Component;
-  else if (pathname !== "/[slug]") room.current = null;
+  const home = HOMES.includes(pathname);
+  const from = useRef("/");
+  if (home) {
+    room.current = Component;
+    from.current = pathname;
+  } else if (pathname !== "/[slug]") room.current = null;
   if (!home) {
     sheet.current = room.current
       ? { Page: Component, props: pageProps, path: asPath }
@@ -70,7 +76,9 @@ export default function Stage({
       400
     );
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") void router.push("/", "/", { scroll: false });
+      if (event.key === "Escape") {
+        void router.push(from.current, from.current, { scroll: false });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -95,6 +103,9 @@ export default function Stage({
     router.beforePopState(({ url, as, options }) => {
       const between = /^\/([\w-]*)([?#].*)?$/.test(as);
       if (!room.current || !between || options.scroll === false) return true;
+      // From one homepage to the other is a way like any other
+      const path = as.replace(/[?#].*$/, "");
+      if (HOMES.includes(path) && path !== from.current) return true;
       void router.replace(url, as, { ...options, scroll: false });
       return false;
     });
@@ -117,7 +128,7 @@ export default function Stage({
           className="sheet"
           data-leaving={home ? "" : undefined}
         >
-          <Over.Provider value>
+          <Over.Provider value={from.current}>
             <Top {...props} />
           </Over.Provider>
         </div>

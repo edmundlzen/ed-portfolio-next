@@ -62,7 +62,7 @@ const StudyPage: NextPage<Props> = ({ study, role, next }) => {
   const { title, lead, link, image, chapters } = study;
   const over = useOver();
   // Back to whichever homepage they came from
-  const [home, setHome] = useState("/");
+  const [home, setHome] = useState(over ?? "/");
   useEffect(() => {
     if (!over && isFlat()) setHome(`${FLAT}#${study.slug}`);
   }, [over, study.slug]);
