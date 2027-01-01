@@ -500,6 +500,7 @@ float touching(float d, float wide, float near) { return (1.0 - wide) * (1.0 - n
 vec3 ground(vec3 p, vec3 rd, float px) {
   // The floor goes on into the openings, and is the brighter for it
   float deep = max(max(abs(p.x) - ${f(L.ROOM.w)}, p.z - ${f(L.ROOM.far)}), 0.0);
+  vec3 on = p; // its light is that of the edge of the room, but not what it is made of
   p.x = clamp(p.x, ${f(0.02 - L.ROOM.w)}, ${f(L.ROOM.w - 0.02)});
   p.z = min(p.z, ${f(L.ROOM.far - 0.02)});
   float near = fromColumn(p.xz);
@@ -533,12 +534,12 @@ vec3 ground(vec3 p, vec3 rd, float px) {
   float k = 0.10 + 0.62 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 3.0);
   // Poured in slabs and polished, and never quite flat
   float wide = px / max(-rd.y, 0.04);
-  vec2 wave = vec2(noise(vec3(p.xz * 0.9, 1.5)), noise(vec3(p.zx * 0.9, 9.5))) - 0.5;
+  vec2 wave = vec2(noise(vec3(on.xz * 0.9, 1.5)), noise(vec3(on.zx * 0.9, 9.5))) - 0.5;
   wave *= 0.016 * clamp(-rd.y * 3.0 - 0.1, 0.0, 1.0); // from afar it is a mirror again
-  float worn = fbm(vec3(p.xz * 0.45, 4.0)) - 0.5;
+  float worn = fbm(vec3(on.xz * 0.45, 4.0)) - 0.5;
   vec3 back = mirrored(p, vec3(rd.x + wave.x, max(-rd.y, 1e-3), rd.z + wave.y));
-  c = mix(c * (1.0 + 0.05 * worn + 0.06 * (grain(vec3(p.x, 0.0, p.z), wide) - pits(vec3(p.x, 0.0, p.z), wide))), back, k * (1.0 + 0.22 * worn));
-  vec2 slab_ = abs(fract(vec2(p.x + 2.75, p.z - 4.0) / 5.5 + 0.5) - 0.5) * 5.5;
+  c = mix(c * (1.0 + 0.05 * worn + 0.06 * (grain(vec3(on.x, 0.0, on.z), wide) - pits(vec3(on.x, 0.0, on.z), wide))), back, k * (1.0 + 0.22 * worn));
+  vec2 slab_ = abs(fract(vec2(on.x + 2.75, on.z - 4.0) / 5.5 + 0.5) - 0.5) * 5.5;
   vec2 far_ = vec2(mix(wide, px, abs(rd.z) / max(length(rd.xz), 1e-3)), mix(wide, px, abs(rd.x) / max(length(rd.xz), 1e-3)));
   float cut = max(line(slab_.x, 0.006, far_.x), line(slab_.y, 0.006, far_.y));
   c *= 1.0 - 0.34 * cut;

@@ -5,6 +5,7 @@ import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ProjectCard, ProjectIndex } from "~/components";
 import Footprints from "~/components/Footprints";
+import Hint from "~/components/Hint";
 import { goTo } from "~/components/ProjectIndex";
 import { FLAT, SEND_ON, pick } from "~/components/view";
 import {
@@ -22,10 +23,17 @@ import World from "~/world/World";
 
 const QUIET = "py-2 hover:underline hover:underline-offset-4";
 
-function OutLink({ href, children }: { href: string; children: string }) {
+interface OutLinkProps {
+  href: string;
+  nth?: number;
+  children: string;
+}
+
+function OutLink({ href, nth, children }: OutLinkProps) {
   return (
     <a href={href} target="_blank" rel="noreferrer" className={QUIET}>
       {children}
+      {nth && <Hint nth={nth} />}
     </a>
   );
 }
@@ -96,6 +104,24 @@ function LightCord() {
         <span className="h-3 w-1.5 rounded-full bg-graphite" />
       </span>
     </button>
+  );
+}
+
+// The room takes a moment. A line in the fog says so, and how much of it is here:
+// World.tsx knows, and until that has arrived itself there is only the start of it.
+function Arriving() {
+  return (
+    <>
+      <div role="status" className="arriving">
+        <div>
+          <span className="sr-only">Loading</span>
+          <i />
+        </div>
+      </div>
+      <noscript>
+        <style>{".arriving{display:none}"}</style>
+      </noscript>
+    </>
   );
 }
 
@@ -192,16 +218,24 @@ function Contact() {
           className="self-start py-2 font-carved text-3xl leading-none text-graphite hover:underline hover:decoration-1 hover:underline-offset-8 md:text-5xl"
         >
           {EMAIL}
+          <Hint nth={0} />
         </a>
         <p className="mt-1 max-w-xl text-xl leading-snug text-graphite">
           {OPEN_TO}
         </p>
         <p className="mt-1 flex flex-wrap gap-x-6 text-xl text-graphite">
-          <OutLink href={RESUME_URL}>Résumé</OutLink>
-          <OutLink href={GITHUB_URL}>GitHub</OutLink>
-          <OutLink href={LINKEDIN_URL}>LinkedIn</OutLink>
+          <OutLink href={RESUME_URL} nth={1}>
+            Résumé
+          </OutLink>
+          <OutLink href={GITHUB_URL} nth={2}>
+            GitHub
+          </OutLink>
+          <OutLink href={LINKEDIN_URL} nth={3}>
+            LinkedIn
+          </OutLink>
           <Link href="/this-site" scroll={false} className={QUIET}>
             How this was made
+            <Hint nth={4} />
           </Link>
         </p>
       </div>
@@ -234,6 +268,7 @@ const Home: NextPage = () => {
       </Head>
       <main className="place relative font-body">
         <World />
+        <Arriving />
         <Nav />
         <LightCord />
         <ProjectIndex />

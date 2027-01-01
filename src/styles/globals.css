@@ -87,6 +87,67 @@ html:has(.place) {
 
 .world[data-ready] {
   opacity: 1;
+  transition: opacity 600ms ease-out;
+}
+
+/* On its way. Nobody sees this if it is quick */
+.arriving {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  height: 100vh;
+  height: 100svh;
+  place-items: center;
+  pointer-events: none;
+  transition: opacity 400ms ease-out, visibility 0s 400ms;
+}
+
+.place:is([data-world], [data-bare]) > .arriving {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.arriving > div {
+  width: 9rem;
+  height: 2px;
+  overflow: hidden;
+  background: rgb(27 33 38 / 0.14);
+  animation: arriving 500ms 350ms ease-out both;
+}
+
+.arriving i {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  background: #1b2126;
+  transform: scaleX(calc(0.1 + 0.9 * var(--here, 0)));
+  transform-origin: left;
+  transition: transform 500ms ease-out;
+}
+
+/* It is never quite still, or it would look stuck */
+.arriving i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #c3cdd2, transparent);
+  animation: passing 1.4s ease-in-out infinite;
+}
+
+@keyframes arriving {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes passing {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
 }
 
 /* What a project is showing. Once the world is up, World.tsx draws it inside
@@ -381,6 +442,128 @@ html:has(.place) {
   transition: opacity 400ms ease-out, visibility 0s 400ms;
 }
 
+/* On foot, whoever looks at a case for a while is told about it */
+.place[data-loose][data-regard="case"] > section:has([data-case]),
+.place[data-loose][data-regard="contact"] > #contact {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
+
+.place[data-loose] .plate {
+  visibility: hidden;
+}
+
+/* Clear of what is along the bottom by then */
+.place[data-loose] > #contact > [data-words] {
+  padding-bottom: 5.5rem;
+}
+
+/* Which key opens it */
+.hint {
+  display: none;
+}
+
+@media (hover: hover) {
+  .place[data-loose] .hint {
+    display: inline-block;
+    min-width: 1.5rem;
+    margin-left: 0.625rem;
+    border: 1px solid currentcolor;
+    border-radius: 3px;
+    padding: 0.2rem 0.3rem;
+    vertical-align: middle;
+    text-align: center;
+    font: 0.875rem/1 var(--font-body), sans-serif;
+  }
+}
+
+/* What is behind its words goes out of focus and leans away from their colour, so that
+   they can be read over anything (see tell in World.tsx) */
+.place[data-regard="contact"] > #contact {
+  z-index: 10;
+}
+
+.patch {
+  --edge: 3.25rem;
+  position: fixed;
+  z-index: 9;
+  box-sizing: content-box;
+  margin: calc(-1 * var(--edge));
+  padding: var(--edge);
+  background: rgb(232 237 239 / 0.62);
+  opacity: 0;
+  pointer-events: none;
+  transition: background-color 250ms;
+  -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge) calc(100% - var(--edge)),
+      transparent
+    ),
+    linear-gradient(
+      transparent,
+      #000 var(--edge) calc(100% - var(--edge)),
+      transparent
+    );
+  mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge) calc(100% - var(--edge)),
+      transparent
+    ),
+    linear-gradient(
+      transparent,
+      #000 var(--edge) calc(100% - var(--edge)),
+      transparent
+    );
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.place[data-regard] > .patch {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.place:not([data-regard]) > .patch {
+  visibility: hidden;
+}
+
+.patch[data-pale],
+.place[data-dusk] > .patch {
+  background: rgb(14 18 22 / 0.62);
+}
+
+.place[data-loose] [data-words] :is(.text-graphite, .text-ash) {
+  color: #0d1114;
+  transition-duration: 250ms;
+}
+
+.place[data-loose] [data-pale] :is(.text-graphite, .text-ash),
+.place[data-loose][data-dusk] [data-words] :is(.text-graphite, .text-ash) {
+  color: #fff;
+}
+
+.place [data-pale] .bg-graphite {
+  background-color: #f6f8f9;
+}
+
+.place [data-pale] .bg-graphite\/30 {
+  background-color: rgb(246 248 249 / 0.4);
+}
+
+.place [data-pale] .plain-link {
+  text-decoration-color: rgb(246 248 249 / 0.5);
+}
+
+/* There is no room on a phone for that and for how to walk */
+@media (max-width: 767px) {
+  .place[data-regard] > [role="status"] {
+    opacity: 0;
+  }
+}
+
 .place[data-dusk]::before {
   background: #0c0f15;
 }
@@ -489,6 +672,7 @@ html[data-sheet] {
   pointer-events: none;
 }
 
+.place [data-pale] .key,
 .place[data-dusk] .key {
   border-color: #f6f8f9;
   background: #f6f8f9;
@@ -539,6 +723,12 @@ html[data-sheet] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .arriving i::after {
+    animation: none;
+  }
+  .world[data-ready] {
+    transition: none;
+  }
   .sheet,
   .sheet > .place {
     animation: none !important;

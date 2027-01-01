@@ -29,7 +29,7 @@ up to it, fall in, and you are back at the start.
 - **A lectern stands by each case**: one tapering form, with the name and one line cut
   into its face. The words come from the page.
 - **Signs are ink on white card** (`src/world/sign.ts`): a pictogram, a name in
-  Marcellus, a line in Alegreya Sans. No panel, no rules, and much of it left empty.
+  Marcellus, a line in Alegreya Sans, in the middle of the card from top to bottom. No panel, no rules, and much of it left empty.
   After dark a lamp above and to one side rakes across each one; words never glow.
   The skills are the directory in the lobby, written from the list in `home.tsx`.
 - **Pictograms** (`src/world/pictograms.ts`) are objects drawn as an assembly manual
@@ -88,6 +88,12 @@ up to it, fall in, and you are back at the start.
   walk carries on to the next (`restFrom` in `path.ts`). The long empty stretch is the
   one place to stop anywhere.
 - **The whole glass case is the button** that brings you closer.
+- **Waiting is shown.** Until the room can be drawn, a thin line in the fog fills with how
+  much of it is here (`Arriving` in `home.tsx`). It waits a third of a second first, so a
+  quick start never flashes it, and the room fades in over it.
+- **The doors open in their own time.** Coming within 11 metres only sets them off, and
+  leaving past 13 closes them; the swing is the same at any pace, short of a run (`swing` in
+  `renderer.ts`). Nothing in the room is tied to distance like a puppet.
 - **You can leave the path.** Indoors, "Walk around" and a pair of footprints stand in the
   bottom corner, and W, A, S and D work too. On a computer it is a first-person game: the
   mouse is the head, Shift runs, Space jumps, Z (or the right button) zooms, and clicking
@@ -96,6 +102,11 @@ up to it, fall in, and you are back at the start.
   park, round the building, and up to the glass it all stands under, where the hall
   it is a model in comes out of the fog. On foot the lens is
   wider and really tilts, and the marks at the edge are put away. Escape or Back returns.
+  Whoever keeps looking at a case for a second and a half is told about it, in the same
+  words as on the path (`regard` in `World.tsx`), and about contact at the model. E opens
+  the first link there and the numbers the rest, with the key shown beside each
+  (`Hint.tsx`). These words are all black or all white, whichever suits most of what is
+  behind them, over a softened patch of the room (`.patch`).
   It is the only part with sound, which M turns off and the browser remembers. The sound
   is quiet and clean: a clear heel and toe that the hall carries, a soft crunch in the
   snow, and one chord so low and still that it is only noticed when it stops.

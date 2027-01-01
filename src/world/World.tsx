@@ -18,7 +18,15 @@ import {
   type Pose,
 } from "./path";
 import { Renderer } from "./renderer";
-import { CASES, CASE_FIRST, CASE_GAP } from "./layout";
+import {
+  CASES,
+  CASE_FIRST,
+  CASE_GAP,
+  DISPLAYS,
+  MODEL,
+  SCREEN,
+  screenOf,
+} from "./layout";
 import { Roamer, facing, inTheWay, setsOff } from "./roam";
 import { type Sound } from "./sound";
 import { giveUp, picked } from "~/components/view";
@@ -59,11 +67,88 @@ function spring(
   return [goal + (off + pull) * fade, (speed - firmness * pull) * fade];
 }
 
+// Whether there is nothing at all in a picture
+function isEmpty(picture: ImageBitmap) {
+  const small = document.createElement("canvas");
+  small.width = small.height = 24;
+  const ink = small.getContext("2d");
+  if (!ink) return false;
+  ink.drawImage(picture, 0, 0, 24, 24);
+  return ink
+    .getImageData(0, 0, 24, 24)
+    .data.every((value, i) => i % 4 === 3 || value < 3);
+}
+
+// On foot, the words about a case come to whoever keeps looking at it
+const LINGER = 1500; // ms
+const SPEAK = 450; // ms for them to come, or go
+// The model of the building, past the last of the cases: contact is there
+const MODELLED = CASES;
+const stopOf = (i: number) => (i === MODELLED ? LAST_STOP - 1 : stopOfCase(i));
+function caseSeen({ x, z, yaw, pitch, out }: Pose, now: number | null) {
+  if (out || Math.abs(pitch) > 0.7) return null;
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  let [found, nearest] = [null as number | null, 10];
+  for (let i = 0; i <= MODELLED; i++) {
+    if (i === CASES - 1) continue; // nothing in it
+    const dz = (i === MODELLED ? MODEL.z : CASE_FIRST + CASE_GAP * i) - z;
+    const ahead = dz * cos - x * sin;
+    const aside = Math.abs(dz * sin + x * cos);
+    // Once they are there it takes more than a glance away
+    if (ahead < 0.5 || ahead > nearest || aside > (i === now ? 2.4 : 1.7))
+      continue;
+    [found, nearest] = [i, ahead];
+  }
+  return found;
+}
+
 // Stepping up to a case, and the lights going down for it, both ease in and out
 const STEP_IN = 8;
 const DIM = 5;
 const soften = (k: number) => k * k * (3 - 2 * k);
+const LIFTED = 260; // ms for a page over the room to go, as .sheet[data-leaving]
 const RETURN = 1000; // ms to step back onto the path
+
+// How far the words themselves go, and what there is to press, and not the boxes
+// they are in
+function reachOf(element: HTMLElement) {
+  const range = document.createRange();
+  const reach = { left: 1e9, top: 1e9, right: 0, bottom: 0 };
+  const add = ({ left, top, right, bottom, width }: DOMRect) => {
+    if (!width) return;
+    reach.left = Math.min(reach.left, left);
+    reach.top = Math.min(reach.top, top);
+    reach.right = Math.max(reach.right, right);
+    reach.bottom = Math.max(reach.bottom, bottom);
+  };
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    range.selectNodeContents(walker.currentNode);
+    add(range.getBoundingClientRect());
+  }
+  element
+    .querySelectorAll("button")
+    .forEach((button) => add(button.getBoundingClientRect()));
+  return reach;
+}
+
+// How light a picture is, all of it together
+function brightness(picture: CanvasImageSource) {
+  const size = 8;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  if (!pen) return 0;
+  pen.drawImage(picture, 0, 0, size, size);
+  const { data } = pen.getImageData(0, 0, size, size);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4)
+    sum +=
+      0.3 * (data[i] ?? 0) +
+      0.59 * (data[i + 1] ?? 0) +
+      0.11 * (data[i + 2] ?? 0);
+  return sum / (255 * size * size);
+}
 
 // The place behind the page. It only draws while something is changing: at rest
 // nothing runs at all.
@@ -71,6 +156,7 @@ export default function World() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
   const sightRef = useRef<HTMLDivElement>(null);
+  const patchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,7 +172,8 @@ export default function World() {
       const marks = (element.dataset.words ?? "0").split(" ").map(Number);
       const from = marks[0] ?? 0;
       const to = marks[1] ?? from;
-      return { element, from, to, opacity: -1 };
+      const label = !!element.closest("article, #contact");
+      return { element, from, to, label, opacity: -1 };
     });
     const rail = place?.querySelector<HTMLElement>(".index");
     const shown: (Element | null)[] = [];
@@ -151,21 +238,25 @@ export default function World() {
     // Otherwise the room is pulled around by hand.
     let lockable = false;
     const locked = () => document.pointerLockElement === canvas;
+    let away = false; // reading something, and coming back
     const refuse = () => void (lockable = false);
-    function lock() {
+    function lock(again = false) {
       if (!lockable || locked() || !canvas) return;
       try {
         const asked = canvas.requestPointerLock() as unknown;
-        if (asked instanceof Promise) asked.catch(refuse);
+        // Coming back, a click will do it as well
+        if (asked instanceof Promise)
+          asked.catch(again ? () => undefined : refuse);
       } catch {
-        refuse();
+        if (!again) refuse();
       }
     }
     const onLock = () => {
+      if (locked()) away = false;
       window.dispatchEvent(new CustomEvent("locked", { detail: locked() }));
       // Escape lets go of the mouse, and is the way back as well. Going to
       // another window is not.
-      if (!locked() && roamer && document.hasFocus()) leave();
+      if (!locked() && roamer && !away && document.hasFocus()) leave();
       wake();
     };
     function mark() {
@@ -256,6 +347,17 @@ export default function World() {
       near = nearing = speed = 0;
       glide = back = null;
       roamer = new Roamer(eye, renderer.posts);
+      // Whatever they were reading stays, for as long as they look at it
+      const i = caseSeen(eye, null);
+      const reading = words.some(
+        (line) =>
+          line.label &&
+          i !== null &&
+          line.from === stopOf(i) &&
+          line.opacity === 1
+      );
+      if (reading) Object.assign(gaze, { i, since: -1e9, said: i, k: 1 });
+      tellRegard();
       roamer.onTread = (kind, force) => {
         if (!hushed) sound?.step(kind, force);
       };
@@ -271,6 +373,7 @@ export default function World() {
       const path = poseAt(at, isTall());
       roamer = null;
       grip = null;
+      forget();
       if (locked()) document.exitPointerLock();
       const blocked = inTheWay(from, path) || Math.abs(from.z - path.z) > 12;
       if (!still) back = { from, k: 0, waiting: blocked };
@@ -482,6 +585,13 @@ export default function World() {
       if (roamer && plain) {
         if (event.key === "Escape") return void leave();
         if (event.code === "KeyM" && !event.repeat) return onHush();
+        const nth = "E12345".indexOf(event.code.replace(/^(Key|Digit)/, ""));
+        if (nth >= 0 && /^(KeyE|Digit\d)$/.test(event.code)) {
+          event.preventDefault();
+          // 1 is the same as E
+          if (!event.repeat) interact(Math.max(nth - 1, 0));
+          return;
+        }
         if (roamer.press(event.code, true, event.shiftKey)) tellMoved();
         else if (!/^(PageUp|PageDown|Home|End)$/.test(event.key)) return;
         event.preventDefault();
@@ -521,12 +631,16 @@ export default function World() {
 
     // Unpacking a large picture takes longer than a frame, so it is done out of
     // the way, and only one is hung up at a time
-    const unpacking = new WeakMap<HTMLImageElement, ImageBitmap | "busy">();
+    const unpacking = new WeakMap<
+      HTMLImageElement,
+      ImageBitmap | "busy" | "plain"
+    >();
     let hung = false;
     function unpacked(media: HTMLImageElement) {
       if (typeof createImageBitmap !== "function") return media;
       const ready = unpacking.get(media);
       if (ready === "busy") return null;
+      if (ready === "plain") return media;
       if (ready) {
         if (hung) {
           wake();
@@ -537,12 +651,18 @@ export default function World() {
         return ready;
       }
       unpacking.set(media, "busy");
-      createImageBitmap(media)
+      // Some browsers say a picture is here before they have unpacked it, and hand
+      // over a black one. The one before it stays up until this one is real.
+      media
+        .decode()
+        .then(() => createImageBitmap(media))
         .then((bitmap) => {
-          unpacking.set(media, bitmap);
-          wake();
+          const empty = isEmpty(bitmap);
+          if (empty) bitmap.close();
+          unpacking.set(media, empty ? "plain" : bitmap);
         })
-        .catch(() => unpacking.delete(media));
+        .catch(() => unpacking.set(media, "plain"))
+        .finally(wake);
       return null;
     }
 
@@ -628,9 +748,155 @@ export default function World() {
       });
     }
 
+    // What they are looking at on foot, since when, and how far its words have come
+    const gaze = {
+      i: null as number | null,
+      since: 0,
+      said: null as number | null,
+      k: 0,
+    };
+    let patience = 0;
+    let returning = 0;
+    // True while words are on their way
+    function tellRegard() {
+      if (gaze.k === 0) return place?.removeAttribute("data-regard");
+      const at = gaze.said === MODELLED ? "contact" : "case";
+      if (place && place.dataset.regard !== at) place.dataset.regard = at;
+    }
+    // E opens what the words are about, and the numbers the rest of what is there.
+    // Before there are any words it asks for them.
+    function interact(nth: number) {
+      if (gaze.k === 0 || gaze.said === null) {
+        if (nth || gaze.i === null) return;
+        gaze.since = -1e9;
+        return wake();
+      }
+      const link = told?.querySelectorAll("a")[nth];
+      if (!link) return;
+      roamer?.letGo();
+      if (!link.target && link.protocol !== "mailto:") {
+        // A page over the room, and a mouse to read it with
+        away = true;
+        if (locked()) document.exitPointerLock();
+      }
+      link.click();
+    }
+    const onResume = () => {
+      if (away && roamer) lock(true);
+      away = false;
+      last = 0;
+      // The room is as they left it. Drawing it again can wait until the page over
+      // it has gone: both at once is what makes it stutter.
+      window.clearTimeout(returning);
+      if (canvas.hasAttribute("data-ready"))
+        returning = window.setTimeout(wake, LIFTED);
+      else wake();
+    };
+    function regard(pose: Pose, now: number, ms: number) {
+      const i = caseSeen(pose, gaze.i);
+      if (i !== gaze.i) {
+        gaze.i = i;
+        gaze.since = now;
+        window.clearTimeout(patience);
+        // Nobody may move until then, and nothing would be drawn
+        if (i !== null) patience = window.setTimeout(wake, LINGER + 20);
+      }
+      const due = i !== null && now - gaze.since >= LINGER ? i : null;
+      if (gaze.k === 0) gaze.said = due;
+      const goal = gaze.said !== null && gaze.said === (due ?? i) ? 1 : 0;
+      const before = gaze.k;
+      const by = still ? 1 : ms / SPEAK;
+      gaze.k = goal ? Math.min(gaze.k + by, 1) : Math.max(gaze.k - by, 0);
+      tellRegard();
+      return gaze.k !== before || (gaze.k === 0 && due !== null);
+    }
+    // On foot there may be anything behind the words. They are all black or all
+    // white, whichever suits most of it, over a patch of the room that is out of
+    // focus and leans the other way (.patch in globals.css).
+    let told: HTMLElement | null = null;
+    let reach = { left: 0, top: 0, right: 0, bottom: 0 };
+    let pale = false;
+    function copy() {
+      const patch = patchRef.current;
+      if (!told || !patch) return;
+      reach = reachOf(told);
+      patch.style.left = `${reach.left}px`;
+      patch.style.top = `${reach.top}px`;
+      patch.style.width = `${reach.right - reach.left}px`;
+      patch.style.height = `${reach.bottom - reach.top}px`;
+    }
+    const dim = new WeakMap<Element, boolean>();
+    function isDim(media: Element) {
+      let is = dim.get(media);
+      if (is === undefined) {
+        const still =
+          media instanceof HTMLVideoElement ? poster(media.poster) : media;
+        if (!(still instanceof HTMLImageElement) || !still.naturalWidth)
+          return true;
+        dim.set(media, (is = brightness(still) < 0.5));
+      }
+      return is;
+    }
+    // How much of what is behind them is a dark screen: everything else is pale
+    function shade(i: number) {
+      const media = shown[i];
+      if (!roamer || !media || !isDim(media)) return 0;
+      const shape =
+        media instanceof HTMLVideoElement
+          ? media.videoWidth / media.videoHeight
+          : media instanceof HTMLImageElement
+          ? media.naturalWidth / media.naturalHeight
+          : 1.5;
+      const main = screenOf(i, shape || 1.5);
+      const more = DISPLAYS[i]?.more ?? [];
+      const all = (reach.right - reach.left) * (reach.bottom - reach.top);
+      return [main, ...more].reduce((sum, screen) => {
+        const z = CASE_FIRST + CASE_GAP * i + (screen.z ?? SCREEN.z);
+        const at = roamer?.frame(screen, z) ?? reach;
+        const w =
+          Math.min(at.right, reach.right) - Math.max(at.left, reach.left);
+        const h =
+          Math.min(at.bottom, reach.bottom) - Math.max(at.top, reach.top);
+        return sum + (Math.max(w, 0) * Math.max(h, 0)) / Math.max(all, 1);
+      }, 0);
+    }
+    function tell(element: HTMLElement | null, opacity = 0) {
+      const fresh = element !== told;
+      if (fresh) {
+        told?.removeAttribute("data-pale");
+        told = element;
+        pale = false;
+        copy();
+      }
+      const patch = patchRef.current;
+      if (patch) patch.style.opacity = String(opacity);
+      if (!element || gaze.said === null) return;
+      // Once it has turned it takes more to turn it back
+      const dark = gaze.said === MODELLED ? 0 : shade(gaze.said);
+      const now = dark > (pale ? 0.35 : 0.5);
+      if (now === pale && !fresh) return;
+      pale = now;
+      element.toggleAttribute("data-pale", pale);
+      patch?.toggleAttribute("data-pale", pale);
+    }
+
+    function forget() {
+      window.clearTimeout(patience);
+      tell(null);
+      Object.assign(gaze, { i: null, said: null, k: 0 });
+      tellRegard();
+    }
+
     function speak(stop: number) {
+      const said = roamer && gaze.k > 0 ? gaze.said : null;
+      const about = words.find(
+        (line) => said !== null && line.label && line.from === stopOf(said)
+      );
       for (const line of words) {
-        const { opacity, scale } = wordsAt(stop, line.from, line.to);
+        const { opacity, scale } =
+          said !== null && line.label
+            ? { opacity: line === about ? soften(gaze.k) : 0, scale: 1 }
+            : wordsAt(stop, line.from, line.to);
         if (opacity === line.opacity) continue;
         line.opacity = opacity;
         const { element } = line;
@@ -640,6 +906,7 @@ export default function World() {
         element.style.willChange = moving ? "transform, opacity" : "";
         element.toggleAttribute("data-away", opacity < 0.5);
       }
+      tell(about?.element ?? null, soften(gaze.k));
     }
 
     // The keyboard can get to words that are not there yet: go to them
@@ -657,7 +924,11 @@ export default function World() {
       raf = 0;
       try {
         const from = Math.max(at, stopAt(window.scrollY));
-        if (renderer && !renderer.ready(from > 1.2)) return wake();
+        if (renderer && !renderer.ready(from > 1.2)) {
+          const here = renderer.progress(from > 1.2);
+          place?.style.setProperty("--here", here.toFixed(2));
+          return wake();
+        }
       } catch (error) {
         fail(error);
       }
@@ -809,12 +1080,16 @@ export default function World() {
           )
         : path;
 
+      const telling = !!roamer && regard(pose, now, step);
+      if (telling) dirty = true;
       const playing = tend(now, pose);
-      const turning = renderer?.turn(step) ?? false;
+      const swinging = renderer?.swing(pose, step, still) ?? false;
+      const turning = (renderer?.turn(step) ?? false) || swinging;
       if (turning) dirty = true;
       eye = pose;
       const resting =
         (!walking &&
+          !telling &&
           !back &&
           foot === (roamer ? 1 : 0) &&
           at === goal &&
@@ -920,6 +1195,7 @@ export default function World() {
       rests = measureRests();
       renderer?.resize();
       centre();
+      copy();
       dirty = true;
       wake();
     }
@@ -936,7 +1212,8 @@ export default function World() {
     function fail(error: unknown) {
       console.warn("the place could not be drawn:", error);
       renderer = null;
-      giveUp("none", nearby());
+      // Nothing is coming any more
+      if (!giveUp("none", nearby())) place?.setAttribute("data-bare", "");
     }
 
     function start() {
@@ -974,6 +1251,7 @@ export default function World() {
       event.preventDefault();
       renderer = null;
       roamer = back = null;
+      forget();
       setLoose(false);
       place?.removeAttribute("data-world");
       place?.removeAttribute("data-dusk");
@@ -994,7 +1272,7 @@ export default function World() {
     });
     observer.observe(document.body);
     window.addEventListener("scroll", wake, { passive: true });
-    window.addEventListener("resume", wake);
+    window.addEventListener("resume", onResume);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("resize", onResize);
@@ -1027,11 +1305,13 @@ export default function World() {
 
     return () => {
       window.clearTimeout(boot);
+      window.clearTimeout(returning);
       window.clearTimeout(calm);
+      forget();
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("scroll", wake);
-      window.removeEventListener("resume", wake);
+      window.removeEventListener("resume", onResume);
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", onResize);
@@ -1065,6 +1345,7 @@ export default function World() {
       place?.removeEventListener("load", wake, true);
       place?.removeEventListener("loadeddata", wake, true);
       place?.removeAttribute("data-world");
+      place?.removeAttribute("data-bare");
       place?.removeAttribute("data-dusk");
       place?.removeAttribute("data-loose");
       canvas.removeEventListener("webglcontextlost", onLost);
@@ -1078,6 +1359,7 @@ export default function World() {
       <canvas ref={canvasRef} aria-hidden className="world" />
       <div ref={ringRef} aria-hidden className="ring-mark" />
       <div ref={sightRef} aria-hidden className="sight" />
+      <div ref={patchRef} aria-hidden className="patch" />
     </>
   );
 }

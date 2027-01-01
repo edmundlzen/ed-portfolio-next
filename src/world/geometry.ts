@@ -66,15 +66,17 @@ export function shell() {
   return mesh.box([-half, top, far], [half, high, far + wall]);
 }
 
+// As high as the ceiling of the way in, or there is a slot to look through
+const HEAD = BUILDING.storey - 0.34;
 // Where the room is seen from outside: nothing but a hole in the front
 export const doorway = () => {
-  const { half, h } = DOORWAY;
+  const { half } = DOORWAY;
   const z = THRESHOLD;
   return new Mesh().quad(
     [-half - 0.08, 0, z],
     [half + 0.08, 0, z],
-    [half + 0.08, h + 0.03, z],
-    [-half - 0.08, h + 0.03, z],
+    [half + 0.08, HEAD, z],
+    [-half - 0.08, HEAD, z],
     [0, 0, -1]
   );
 };
@@ -122,9 +124,9 @@ export const leafGlass = () =>
   );
 // What stays where it is: a channel in the floor, one overhead, and the glass
 export function doorFrame() {
-  const { half, h } = DOORWAY;
+  const { half } = DOORWAY;
   return new Mesh()
-    .box([-half, DOOR.h + 0.015, -0.04], [half, h, 0.04])
+    .box([-half - 0.08, DOOR.h + 0.015, -0.04], [half + 0.08, HEAD, 0.04])
     .box([-half, 0, -0.03], [-DOOR.hinge, 0.05, 0.03])
     .box([DOOR.hinge, 0, -0.03], [half, 0.05, 0.03]);
 }

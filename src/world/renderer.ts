@@ -87,6 +87,9 @@ const SMALL = 0.6; // pixels: what is smaller is not worth drawing
 const SLOW = 18.2; // ms: more than that and some pictures are late
 const LOW = 96; // pixels, for what bleeds
 const TURN = 1100; // ms from one picture to the next
+const COMING = 11; // metres from the doors, which then open
+const LEAVING = 13; // and close
+const SWING = 5.5; // how firmly: about a second and a quarter
 // Standing still there is time to look again, each time a part of a pixel further
 // along, until every edge and every fine line is exactly as wide as it should be
 const LOOKS = 12;
@@ -105,6 +108,11 @@ const weatherAt = (stop: number) => {
   const down = Math.min(Math.max((stop - 0.12) / 0.8, 0), 1);
   return down * down * (3 - 2 * down);
 };
+
+const needed = (further: boolean) => [
+  ...["building", "office", "lot"],
+  ...(further ? ["scenes", "corners", "tops"] : []),
+];
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
@@ -311,11 +319,22 @@ export class Renderer {
 
   // True once there is something to show: in front of the building that is the
   // building, and further in everything. Throws if it can't.
+  // How much of what it takes to begin is here, for whoever is waiting: 0 to 1
+  progress(further: boolean) {
+    const needs = needed(further);
+    const here = needs.filter((name) => this.arrived.has(name)).length;
+    const { gl, programs, parallel } = this;
+    const made = parallel
+      ? programs.filter((program) =>
+          gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)
+        ).length
+      : 0;
+    // The downloads are what takes long
+    return (0.8 * here) / needs.length + (0.2 * made) / programs.length;
+  }
   ready(further: boolean) {
     if (this.isReady) return true;
-    const needs = ["building", "office", "lot"];
-    if (further) needs.push("scenes", "corners", "tops");
-    if (!needs.every((name) => this.arrived.has(name))) return false;
+    if (!needed(further).every((name) => this.arrived.has(name))) return false;
     const { gl } = this;
     const { programs } = this;
     if (
@@ -402,6 +421,41 @@ export class Renderer {
       turning = true;
     });
     return turning;
+  }
+
+  // The doors swing in their own time: somebody coming near only sets them off.
+  // They gather speed, slow down long before they stop, and can change their mind
+  // half way. True while they move.
+  private door = { open: 0, lead: 0, speed: 0, goal: 0, firm: SWING, off: NaN };
+  swing({ x, z }: Pose, ms: number, still: boolean) {
+    const { door } = this;
+    const off = Math.hypot(x, z - DOOR.z);
+    const nearer = door.off - off;
+    door.off = off;
+    const goal = off < (door.goal ? LEAVING : COMING) ? 1 : 0;
+    // Here all at once, and not on foot
+    if (still || !(Math.abs(nearer) < 6)) {
+      const moved = door.open !== goal;
+      Object.assign(door, { open: goal, lead: goal, speed: 0, goal });
+      return moved;
+    }
+    if (goal !== door.goal) {
+      door.goal = goal;
+      // For somebody in a real hurry, just fast enough to be out of their way
+      const hurry = goal ? ((nearer / Math.max(ms, 1)) * 7000) / (off - 2) : 0;
+      door.firm = Math.min(Math.max(SWING, hurry), 40);
+    }
+    if (door.open === goal && door.lead === goal) return false;
+    const dt = ms / 1000;
+    const fade = Math.exp(-door.firm * dt);
+    door.lead = goal + (door.lead - goal) * fade;
+    const gap = door.open - door.lead;
+    const pull = (door.speed + door.firm * gap) * dt;
+    door.open = door.lead + (gap + pull) * fade;
+    door.speed = (door.speed - door.firm * pull) * fade;
+    if (Math.abs(goal - door.open) < 0.0005 && Math.abs(door.speed) < 0.005)
+      Object.assign(door, { open: goal, lead: goal, speed: 0 });
+    return true;
   }
 
   // Screens that always show the same thing
@@ -738,6 +792,7 @@ export class Renderer {
       wild: number;
       seen: number;
       inside: number; // how many doors it is seen through
+      here?: boolean; // the one they are in
     }
     // In front of the door, not yet in it, or anywhere else around the building
     const without = ({ x, y, z, out }: Pose) =>
@@ -823,17 +878,16 @@ export class Renderer {
         );
       } else gl.drawArrays(gl.TRIANGLES, 0, shape.vertices);
     };
-    // They open inward as you walk up to them
-    const doors = (from: Pose, leaf: string, rest: string, kind: number) => {
+    // They open inward, and only for whoever is really there
+    const doors = (
+      { from, here }: Level,
+      leaf: string,
+      rest: string,
+      kind: number
+    ) => {
       const mine = loose && from.out !== undefined;
       if (!mine && from.z > ROOM.near + 2.5) return;
-      const off = !mine
-        ? DOOR.z - 5 - from.z
-        : from.out
-        ? Math.hypot(from.x, DOOR.z - from.z) - 5
-        : from.z - DOOR.z - 7;
-      const k = Math.min(Math.max(off / 17, 0), 1);
-      const open = 1.5 * (1 - k * k * (3 - 2 * k));
+      const open = here ? 1.5 * this.door.open : 0;
       draw(rest, kind, [0, 0, DOOR.z]);
       this.set("uSwing", open);
       for (const side of [-1, 1])
@@ -905,7 +959,8 @@ export class Renderer {
     const shut = (from: Pose) =>
       loose && !!from.out && (from.z > THRESHOLD || !doorSeen(from));
     // Roughly front to back, so that little is shaded twice
-    const room = ({ from, inside }: Level) => {
+    const room = (level: Level) => {
+      const { from, inside } = level;
       gl.stencilFunc(gl.EQUAL, inside, 0xff);
       if (without(from)) {
         // The building, and then the hole in it. The room is only drawn where
@@ -921,7 +976,7 @@ export class Renderer {
           () => gl.stencilFunc(gl.EQUAL, inside, 0xff)
         );
       }
-      doors(from, "leaf", "doorFrame", KIND.frame);
+      doors(level, "leaf", "doorFrame", KIND.frame);
       draw("plinths", KIND.plinth);
       const close = metre(nearest(from)) > 1;
       for (let i = 0; close && i < CASES; i++) {
@@ -1042,6 +1097,7 @@ export class Renderer {
           wild: loose ? 1 : weather,
           seen: 1,
           inside: without(pose) ? 1 : 0,
+          here: true,
         };
     const levels: Level[] = [];
     // As deep as there is anything to see
@@ -1055,6 +1111,7 @@ export class Renderer {
       // That is where they are, and they know whether it is outside
       if (parent && loose && i === 0)
         level = { ...level, from: pose, seen: 1, inside: 1 };
+      if (parent && i === 0) level.here = true;
     }
     // The room around the model is behind it
     const order = parent ? [...levels.slice(1), ...levels.slice(0, 1)] : levels;
@@ -1082,7 +1139,7 @@ export class Renderer {
       enter(each);
       gl.stencilFunc(gl.LEQUAL, each.inside, 0xff);
       if (shut(each.from)) return;
-      doors(each.from, "leafGlass", "doorGlass", KIND.pane);
+      doors(each, "leafGlass", "doorGlass", KIND.pane);
       draw("vitrine", KIND.vitrine);
       spread(parent && each === order[order.length - 1]);
       enter(each);

@@ -24,6 +24,7 @@ import {
   ZOOM,
   caseZ,
   lensFor,
+  type Screen,
   signSide,
   tiltOf,
 } from "./layout";
@@ -541,6 +542,32 @@ export class Roamer {
       w: 0.56 * middle.scale,
       h: Math.max(near.y - far.y, 3),
     };
+  }
+
+  // Where something flat that faces them down the hall is on the screen
+  frame({ x, y, w, h }: Screen, z: number) {
+    const { innerWidth: wide, innerHeight: high } = window;
+    const { pose } = this;
+    const tilt = tiltOf(pose.pitch, this.foot);
+    const [sin, cos] = [Math.sin(pose.yaw), Math.cos(pose.yaw)];
+    const at = { left: 1e9, top: 1e9, right: -1e9, bottom: -1e9 };
+    for (const across of [x - w, x + w])
+      for (const tall of [y - h, y + h]) {
+        const [dx, dy, dz] = [across - pose.x, tall - pose.y, z - pose.z];
+        const ahead = dx * sin + dz * cos;
+        const deep = ahead * tilt.cos + dy * tilt.sin;
+        const scale = this.size / Math.max(deep, 0.2);
+        const up = dy * tilt.cos - ahead * tilt.sin - tilt.shift * deep;
+        const [sx, sy] = [
+          wide / 2 + (dx * cos - dz * sin) * scale,
+          high / 2 - up * scale,
+        ];
+        at.left = Math.min(at.left, sx);
+        at.right = Math.max(at.right, sx);
+        at.top = Math.min(at.top, sy);
+        at.bottom = Math.max(at.bottom, sy);
+      }
+    return at;
   }
 
   // Longer steps the faster they go, and a few more of them: two a second at a

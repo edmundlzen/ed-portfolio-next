@@ -1273,12 +1273,59 @@ const PLACES: (() => Place)[] = [
       paper(p, -0.12 + k * 0.012, -0.34, 1.5 + k * 0.2, y);
     // A metronome, stopped at the end of a beat
     p.at([0.78, 0, -0.28], 0.3, () => {
-      p.at([0, 0, 0], Math.PI / 4, () =>
-        p.tube([0, 0, 0], [0, 0.1, 0], 0.045, 0.018, 4)
-      );
-      p.ink(() =>
-        p.tube([0, 0.015, -0.033], [0.034, 0.11, -0.02], 0.002, 0.002, 6)
-      );
+      // Four flat sides leaning in, not a tube: those come out round
+      const [low, high] = [0.014, 0.134];
+      const half = (y: number) => 0.043 - ((y - low) / (high - low)) * 0.026;
+      const slope = 0.026 / (high - low);
+      p.box([-0.051, 0.004, -0.051], [0.051, low, 0.051], 0.003);
+      for (const x of [-0.042, 0.042])
+        for (const z of [-0.042, 0.042])
+          p.ball([x, 0.004, z], [0.006, 0.005, 0.006]);
+      const [a, b] = [half(low), half(high)];
+      for (let k = 0; k < 4; k++)
+        p.at([0, 0, 0], (k * Math.PI) / 2, () =>
+          p.quad(
+            [-a, low, -a],
+            [a, low, -a],
+            [b, high, -b],
+            [-b, high, -b],
+            unit([0, slope, -1])
+          )
+        );
+      p.box([-0.02, high, -0.02], [0.02, high + 0.008, 0.02], 0.003);
+      // The open front, dark inside, and the marks for how fast
+      const onFront = (x: number, y: number, out: number): V3 => [
+        x,
+        y,
+        -half(y) - out,
+      ];
+      const face = (
+        w0: number,
+        y0: number,
+        w1: number,
+        y1: number,
+        out: number
+      ) =>
+        p.quad(
+          onFront(-w0, y0, out),
+          onFront(w0, y0, out),
+          onFront(w1, y1, out),
+          onFront(-w1, y1, out),
+          unit([0, slope, -1])
+        );
+      p.ink(() => face(0.027, 0.036, 0.0125, 0.124, 0.0006));
+      for (let k = 0; k < 6; k++) {
+        const y = 0.052 + k * 0.0125;
+        face(0.0065, y, 0.0065, y + 0.0016, 0.0012);
+      }
+      // The arm, over to one side, and the weight on it
+      const arm = (k: number) => onFront(0.046 * k, 0.03 + 0.132 * k, 0.005);
+      p.tube(arm(0), arm(1), 0.0016, 0.0016, 8);
+      p.tube(arm(0.56), arm(0.7), 0.0062, 0.0085, 4);
+      p.tube(onFront(0, 0.03, 0), onFront(0, 0.03, 0.008), 0.004, 0.004, 12);
+      // What it is wound up with
+      p.tube([0.036, 0.05, 0], [0.056, 0.05, 0], 0.0022, 0.0022, 8);
+      p.box([0.054, 0.043, -0.0015], [0.062, 0.057, 0.0015], 0.001);
     });
     return p;
   },

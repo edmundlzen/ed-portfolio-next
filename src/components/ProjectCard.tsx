@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import Hint from "~/components/Hint";
 import withHandles from "~/components/handles";
 import { type Project } from "~/data/projects";
 import { stopOfCase } from "~/world/path";
@@ -169,10 +170,11 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
           </p>
           {project.links && (
             <div className="mt-2 flex items-center gap-x-6 text-lg text-graphite md:mt-4">
-              {project.links.map(({ label, href }) =>
+              {project.links.map(({ label, href }, nth) =>
                 href.startsWith("/") ? (
                   <Link key={href} href={href} scroll={false} className="key">
                     {label}
+                    <Hint nth={nth} />
                   </Link>
                 ) : (
                   <a
@@ -183,6 +185,7 @@ const ProjectCard = ({ project, index }: ProjectCardProps) => {
                     className="plain-link py-2"
                   >
                     {label}
+                    <Hint nth={nth} />
                   </a>
                 )
               )}

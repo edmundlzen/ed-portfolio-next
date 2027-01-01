@@ -41,20 +41,31 @@ function card(ratio: number) {
   return { canvas, ink, type, set, capital };
 }
 
-// The face of a lectern: a drawing, the name, and a line about it. The words come
-// from the label on the page.
+// The face of a lectern: a drawing, the name, and a line about it, both in the
+// middle from top to bottom. The words come from the label on the page.
 export function write(label: HTMLElement, i: number) {
   const sign = card(SIGN.h / SIGN.w);
   const heading = label.querySelector("h3");
   const summary = label.querySelector("p");
   if (!sign || !heading || !summary) return document.createElement("canvas");
   const column = 424;
+  const { canvas, ink } = sign;
   const figure = PROJECT_SIGNS[i];
-  sign.type(104, heading);
-  if (figure) drawPictogram(sign.ink, figure, EDGE, 196 - sign.capital(), 232);
-  const base = sign.set(heading.textContent ?? "", column, 196, 110);
-  sign.type(56, summary);
-  sign.set(summary.textContent ?? "", column, base + 98, 70);
+  const tall = 232;
+  if (figure)
+    drawPictogram(ink, figure, EDGE, (canvas.height - tall) / 2, tall);
+  // From the top of the first capital to under the last line
+  const put = (top: number) => {
+    sign.type(104, heading);
+    const first = top + sign.capital();
+    const base = sign.set(heading.textContent ?? "", column, first, 110);
+    sign.type(56, summary);
+    return sign.set(summary.textContent ?? "", column, base + 98, 70);
+  };
+  ink.globalAlpha = 0; // only to see how long it gets
+  const long = put(0);
+  ink.globalAlpha = 1;
+  put((canvas.height - long) / 2);
   return sign.canvas;
 }
 

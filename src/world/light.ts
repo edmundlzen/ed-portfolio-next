@@ -1,5 +1,5 @@
 // Written by scripts/bake-light.ts
-export const LIGHT_VERSION = "7ebffc43";
+export const LIGHT_VERSION = "de5a3763";
 // Where the light in each case is, from the middle of its board
 export const LIGHTS = [
   [-0.03, 0.23600000000000002, -0.27],

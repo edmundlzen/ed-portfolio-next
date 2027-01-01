@@ -91,8 +91,8 @@ export default function Footprints() {
         {loose && (
           <>
             <span className="[@media(hover:none)]:hidden">
-              WASD to walk, Shift to run, Space to jump, Z to zoom, M for{" "}
-              {hushed ? "sound" : "silence"}.{!locked && " Drag to look."}
+              WASD to walk, Shift to run, Space to jump, E to open, Z to zoom, M
+              for {hushed ? "sound" : "silence"}.{!locked && " Drag to look."}
             </span>
             <span className="[@media(hover:hover)]:hidden">
               Tap where you want to go. Drag to look.
