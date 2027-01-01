@@ -1,72 +1,58 @@
-// Regenerates the site favicon — the "signature" mark: Fraunces italic e
-// with an accent block cursor, on an ink tile with the window hairline.
-// The glyph is baked into a <path> so the SVG needs no font at view time.
+// Regenerates the site favicon: a white cube cut by two dark bands, both a
+// capital E and the office block. The scene is scripts/favicon.py and needs
+// Blender (made with 5.2).
 //
 //   node scripts/make-favicon.mjs
+//   BLENDER=/path/to/blender node scripts/make-favicon.mjs
 //
-// Writes public/favicon.svg, favicon-32.png, favicon-192.png,
-// apple-touch-icon.png. Fraunces italic 600 is fetched from Google Fonts
-// (same face _app.tsx loads via next/font).
-import { writeFileSync } from "node:fs";
-import opentype from "opentype.js";
+// Writes public/favicon-16.png, favicon-32.png, favicon-192.png,
+// apple-touch-icon.png.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 
-const CSS_URL =
-  "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,600&display=swap";
+const BLENDER =
+  process.env.BLENDER ?? "/Applications/Blender.app/Contents/MacOS/Blender";
 
-// A plain UA makes Google Fonts serve TTF, which opentype.js can parse.
-const css = await (await fetch(CSS_URL, { headers: { "user-agent": "curl" } })).text();
-const ttfUrl = css.match(/url\((https:[^)]+\.ttf)\)/)?.[1];
-if (!ttfUrl) throw new Error("no ttf url in Google Fonts css");
-const font = opentype.parse(await (await fetch(ttfUrl)).arrayBuffer());
+const dir = mkdtempSync(join(tmpdir(), "favicon-"));
 
-// Draw the e at a working size, measure it, then center the composition
-// (e + gap + cursor) inside the 64x64 tile.
-const BOX = 64;
-const SIZE = 54;
-const glyphPath = font.getPath("e", 0, 0, SIZE); // baseline at y=0
-const bb = glyphPath.getBoundingBox();
+/** @type {(px: number) => string} */
+const render = (px) => {
+  const out = join(dir, "favicon.png");
+  const args = ["-b", "--factory-startup", "--python-exit-code", "1"];
+  args.push("-P", "scripts/favicon.py", "--", String(px), out);
+  execFileSync(BLENDER, args, { stdio: ["ignore", "ignore", "inherit"] });
+  return out;
+};
 
-const GAP = 5.5;
-const CURSOR_W = 10;
-const CURSOR_H = 30;
-const cursorX = bb.x2 + GAP;
-const cursorTop = 1 - CURSOR_H; // cursor bottom sits 1px below baseline
-
-const compTop = Math.min(bb.y1, cursorTop);
-const compBottom = Math.max(bb.y2, 1);
-const dx = (BOX - (cursorX + CURSOR_W - bb.x1)) / 2 - bb.x1;
-const dy = (BOX - (compBottom - compTop)) / 2 - compTop;
-
-const d = font.getPath("e", dx, dy, SIZE).toPathData(2);
-
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BOX} ${BOX}">
-  <defs>
-    <linearGradient id="h" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#6EE7A0" stop-opacity="0"/>
-      <stop offset=".5" stop-color="#6EE7A0" stop-opacity=".6"/>
-      <stop offset="1" stop-color="#6EE7A0" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect width="${BOX}" height="${BOX}" rx="14" fill="#0B0D0C"/>
-  <rect x="6" y="0" width="${BOX - 12}" height="1" fill="url(#h)"/>
-  <path d="${d}" fill="#E4E9E4"/>
-  <rect x="${(cursorX + dx).toFixed(2)}" y="${(cursorTop + dy).toFixed(2)}" width="${CURSOR_W}" height="${CURSOR_H}" fill="#6EE7A0"/>
-</svg>
-`;
-
-writeFileSync("public/favicon.svg", svg);
-
-const outputs = [
-  { file: "favicon-32.png", px: 32 },
-  { file: "favicon-192.png", px: 192 },
-  { file: "apple-touch-icon.png", px: 180 },
-];
-for (const { file, px } of outputs) {
-  await sharp(Buffer.from(svg), { density: (72 * px) / BOX })
-    .resize(px, px)
+/** @type {(file: string, px: number) => Promise<Buffer>} */
+const rounded = async (file, px) => {
+  const mask = `<svg width="${px}" height="${px}"><rect width="${px}" height="${px}" rx="${
+    px * 0.23
+  }"/></svg>`;
+  return sharp(file)
+    .ensureAlpha()
+    .composite([{ input: Buffer.from(mask), blend: "dest-in" }])
     .png()
-    .toFile(`public/${file}`);
-  console.log(`wrote public/${file}`);
+    .toBuffer();
+};
+
+try {
+  const square = render(768);
+  const tile = await rounded(square, 768);
+  const outputs = [
+    { file: "favicon-16.png", px: 16, from: tile },
+    { file: "favicon-32.png", px: 32, from: tile },
+    { file: "favicon-192.png", px: 192, from: tile },
+    // iOS rounds the corners itself, and fills transparent ones with black
+    { file: "apple-touch-icon.png", px: 180, from: square },
+  ];
+  for (const { file, px, from } of outputs) {
+    await sharp(from).resize(px, px).png().toFile(`public/${file}`);
+    console.log(`wrote public/${file}`);
+  }
+} finally {
+  rmSync(dir, { recursive: true });
 }
-console.log("wrote public/favicon.svg");

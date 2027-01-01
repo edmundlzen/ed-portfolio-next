@@ -4,15 +4,17 @@ export default function Document() {
   return (
     <Html lang="en" className="bg-ink">
       <Head>
-        {/* "signature" mark — Fraunces italic e + terminal cursor
+        {/* The office block as a capital E
             (regenerate with scripts/make-favicon.mjs) */}
-        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-        <link
-          rel="icon"
-          type="image/png"
-          sizes="32x32"
-          href="/favicon-32.png"
-        />
+        {["16", "32", "192"].map((px) => (
+          <link
+            key={px}
+            rel="icon"
+            type="image/png"
+            sizes={`${px}x${px}`}
+            href={`/favicon-${px}.png`}
+          />
+        ))}
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <meta property="og:title" content="Edmund Lim, full-stack developer" />
         <meta
