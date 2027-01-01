@@ -19,4 +19,4 @@ export const RESUME_URL = "/resume/Edmund_Resume_Simple.pdf";
 export const WHO =
   "Full-stack developer from Johor, Malaysia. Building stuff since 2020, usually as the only dev. Currently studying computer science.";
 export const OPEN_TO =
-  "Open to part-time and contract work, and an internship over the semester break. Johor (GMT+8), or remote.";
+  "Open to part-time and contract work. Johor (GMT+8), or remote.";

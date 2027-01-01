@@ -17,7 +17,7 @@ export default function Document() {
         <meta property="og:title" content="Edmund Lim, full-stack developer" />
         <meta
           property="og:description"
-          content="Shipping web, mobile and backend since 2020, usually as the only developer. Open to part-time, contract and internship work."
+          content="Shipping web, mobile and backend since 2020, usually as the only developer. Open to part-time and contract work."
         />
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://edmundlzen.dev" />
