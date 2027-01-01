@@ -57,6 +57,7 @@ function Still({
 function ToRoom({ className, short }: { className: string; short?: boolean }) {
   return (
     // A page of its own, so that nothing of it is loaded from here
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a
       href="/"
       onClick={() => pick("3d")}
