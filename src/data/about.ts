@@ -10,6 +10,7 @@ export const SKILLS = [
 
 export const EMAIL = "edmundlzen@gmail.com";
 export const GITHUB_URL = "https://github.com/edmundlzen";
+export const LINKEDIN_URL = "https://www.linkedin.com/in/edmundlzen";
 
 // The fancy build (/resume/Edmund_Resume_old.pdf) still exists in public/ but is
 // intentionally not linked anywhere for now.

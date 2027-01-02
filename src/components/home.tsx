@@ -11,6 +11,7 @@ import { FLAT, SEND_ON, pick } from "~/components/view";
 import {
   EMAIL,
   GITHUB_URL,
+  LINKEDIN_URL,
   OPEN_TO,
   RESUME_URL,
   SKILLS,
@@ -229,9 +230,12 @@ function Contact() {
           <OutLink href={GITHUB_URL} nth={2}>
             GitHub
           </OutLink>
+          <OutLink href={LINKEDIN_URL} nth={3}>
+            LinkedIn
+          </OutLink>
           <Link href="/this-site" scroll={false} className={QUIET}>
             How this was made
-            <Hint nth={3} />
+            <Hint nth={4} />
           </Link>
         </p>
       </div>

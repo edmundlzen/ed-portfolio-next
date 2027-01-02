@@ -7,6 +7,7 @@ import { pick, picked, why, type Why } from "~/components/view";
 import {
   EMAIL,
   GITHUB_URL,
+  LINKEDIN_URL,
   OPEN_TO,
   RESUME_URL,
   SKILLS,
@@ -256,6 +257,14 @@ const Flat: NextPage = () => {
                   className={QUIET}
                 >
                   GitHub
+                </a>
+                <a
+                  href={LINKEDIN_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={QUIET}
+                >
+                  LinkedIn
                 </a>
                 <ToRoom className={QUIET} />
               </p>
